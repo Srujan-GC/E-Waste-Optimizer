@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import EcoWardLogo from "@/components/EcoWardLogo";
 
 export default function Footer() {
   return (
@@ -8,7 +9,10 @@ export default function Footer() {
         style={{ display: "flex", justifyContent: "space-between", gap: 30, flexWrap: "wrap" }}
       >
         <div>
-          <div className="brand">♻ EcoWard Bengaluru</div>
+          <div className="brand">
+            <EcoWardLogo size={34} variant="light" />
+            <span>EcoWard Bengaluru</span>
+          </div>
           <p>Making responsible e-waste disposal easier, ward by ward.</p>
         </div>
         <div>
@@ -31,7 +35,7 @@ export default function Footer() {
         </div>
       </div>
       <div className="container">
-        <p>Student project prototype · Data shown in demo mode must be verified before public use.</p>
+        <p>EcoWard Bengaluru · Community e-waste collection and ward monitoring.</p>
       </div>
     </footer>
   );

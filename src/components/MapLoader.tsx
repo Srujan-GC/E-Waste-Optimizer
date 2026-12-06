@@ -1,9 +1,9 @@
 import { Suspense, lazy } from "react";
-import type { Centre } from "@/lib/data";
+import type { MapViewProps } from "@/components/MapView";
 
 const MapView = lazy(() => import("@/components/MapView"));
 
-export default function MapLoader({ centres }: { centres?: Centre[] }) {
+export default function MapLoader(props: MapViewProps) {
   return (
     <div className="map-shell">
       <Suspense
@@ -19,7 +19,7 @@ export default function MapLoader({ centres }: { centres?: Centre[] }) {
           </div>
         }
       >
-        <MapView centres={centres} />
+        <MapView {...props} />
       </Suspense>
     </div>
   );

@@ -34,6 +34,38 @@ public class AuthController {
         this.tokenService = tokenService;
     }
 
+    @GetMapping("/admin-exists")
+    public Map<String, Boolean> adminExists() {
+        return Map.of("exists", userRepository.countByRole("ADMIN") > 0);
+    }
+
+    @PostMapping("/setup-admin")
+    public ResponseEntity<Map<String, Object>> setupAdmin(@Valid @RequestBody RegisterRequest req) {
+        if (userRepository.countByRole("ADMIN") > 0) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("message", "An admin account already exists. Please sign in."));
+        }
+        if (userRepository.findByEmailIgnoreCase(req.email().trim()).isPresent()) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("message", "An account with this email already exists."));
+        }
+
+        UserAccount admin = new UserAccount();
+        admin.setFullName(req.fullName().trim());
+        admin.setEmail(req.email().trim().toLowerCase());
+        admin.setPasswordHash(passwordEncoder.encode(req.password()));
+        admin.setWardName(req.wardName() != null && !req.wardName().isBlank() ? req.wardName().trim() : "Bengaluru Central");
+        admin.setRole("ADMIN");
+        admin.setPoints(0);
+        UserAccount saved = userRepository.save(admin);
+
+        String token = tokenService.issueToken(saved.getId(), saved.getEmail(), saved.getRole());
+        return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
+                "token", token,
+                "user", toUserView(saved)
+        ));
+    }
+
     @PostMapping("/register")
     public ResponseEntity<Map<String, Object>> register(@Valid @RequestBody RegisterRequest req) {
         if (userRepository.findByEmailIgnoreCase(req.email()).isPresent()) {
@@ -45,6 +77,9 @@ public class AuthController {
         user.setFullName(req.fullName().trim());
         user.setEmail(req.email().trim().toLowerCase());
         user.setPasswordHash(passwordEncoder.encode(req.password()));
+        if (req.wardName() != null && !req.wardName().isBlank()) {
+            user.setWardName(req.wardName().trim());
+        }
         UserAccount saved = userRepository.save(user);
 
         String token = tokenService.issueToken(saved.getId(), saved.getEmail(), saved.getRole());
@@ -89,14 +124,16 @@ public class AuthController {
                 "fullName", u.getFullName(),
                 "email", u.getEmail(),
                 "wardName", u.getWardName(),
-                "points", u.getPoints()
+                "points", u.getPoints(),
+                "role", u.getRole()
         );
     }
 
     public record RegisterRequest(
             @NotBlank String fullName,
             @NotBlank @Email String email,
-            @NotBlank @Size(min = 8) String password) {}
+            @NotBlank @Size(min = 8) String password,
+            String wardName) {}
 
     public record LoginRequest(
             @NotBlank @Email String email,

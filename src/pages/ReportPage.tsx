@@ -1,34 +1,159 @@
-import { useState } from "react";
-import { submitBinReport } from "@/lib/api";
+import { useEffect, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { DATA_CHANGE_EVENT, fetchBins, fetchWards, getStoredUser, submitBinReport } from "@/lib/api";
+import type { EwasteBin, Ward } from "@/lib/data";
+import { showToast } from "@/lib/toast";
+
+const WASTE_TYPES = [
+  "Mixed e-waste",
+  "Phones and tablets",
+  "Computers and accessories",
+  "Batteries",
+  "Small appliances",
+];
 
 export default function ReportPage() {
+  const [searchParams] = useSearchParams();
+  const initialBinParam = searchParams.get("binId");
+  const storedUser = getStoredUser();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [bins, setBins] = useState<EwasteBin[]>([]);
+  const [wards, setWards] = useState<Ward[]>([]);
+  const [selectedBinId, setSelectedBinId] = useState<string>(initialBinParam || "");
+  const [wardName, setWardName] = useState(storedUser?.wardName || "");
+  const [location, setLocation] = useState("");
+  const [fillLevel, setFillLevel] = useState(50);
+  const [wasteType, setWasteType] = useState("Mixed e-waste");
+  const [notes, setNotes] = useState("");
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null);
+  const [photoName, setPhotoName] = useState("");
   const [msg, setMsg] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const load = () => {
+      Promise.all([fetchBins(), fetchWards()]).then(([list, wardList]) => {
+        if (!active) return;
+        setBins(list);
+        setWards(wardList);
+        if (initialBinParam) {
+          const matched = list.find((b) => String(b.id) === initialBinParam);
+          if (matched) {
+            setSelectedBinId(String(matched.id));
+            setWardName(matched.wardName);
+            setLocation(matched.name);
+            setFillLevel(matched.fill);
+          }
+        }
+      });
+    };
+    load();
+    window.addEventListener(DATA_CHANGE_EVENT, load);
+    return () => {
+      active = false;
+      window.removeEventListener(DATA_CHANGE_EVENT, load);
+    };
+  }, [initialBinParam]);
+
+  useEffect(() => {
+    return () => {
+      if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
+    };
+  }, [photoPreviewUrl]);
+
+  function handleSelectBin(value: string) {
+    setSelectedBinId(value);
+    const matched = bins.find((b) => String(b.id) === value);
+    if (matched) {
+      setWardName(matched.wardName);
+      setLocation(matched.name);
+      setFillLevel(matched.fill);
+      showToast(`Selected "${matched.name}" (${matched.fill}% full)`, "info");
+    } else {
+      setLocation("");
+    }
+  }
+
+  function handlePhotoChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (photoPreviewUrl) {
+      URL.revokeObjectURL(photoPreviewUrl);
+    }
+    if (file) {
+      setPhotoPreviewUrl(URL.createObjectURL(file));
+      setPhotoName(file.name);
+    } else {
+      setPhotoPreviewUrl(null);
+      setPhotoName("");
+    }
+  }
+
+  function clearPhoto() {
+    if (photoPreviewUrl) {
+      URL.revokeObjectURL(photoPreviewUrl);
+    }
+    setPhotoPreviewUrl(null);
+    setPhotoName("");
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  }
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const formEl = e.currentTarget;
-    setBusy(true);
+    setErrorMsg("");
     setMsg("");
 
-    const f = new FormData(formEl);
-    const payload = new FormData();
-    payload.append("wardName", String(f.get("ward") || ""));
-    payload.append("binLocation", String(f.get("location") || ""));
-    payload.append("reportedFill", String(f.get("fill") || "50"));
-    payload.append("wasteType", String(f.get("type") || ""));
-    payload.append("notes", String(f.get("notes") || ""));
-
-    const file = f.get("photo") as File | null;
-    if (file && file.size > 0) {
-      payload.append("photo", file);
+    if (!wardName.trim() || !location.trim()) {
+      setErrorMsg("Please enter the ward name and bin location.");
+      showToast("Please enter the ward name and bin location.", "error");
+      return;
     }
 
-    const resultMsg = await submitBinReport(payload);
-    setMsg(resultMsg);
-    setBusy(false);
-    formEl.reset();
+    setBusy(true);
+    try {
+      const f = new FormData(formEl);
+      const payload = new FormData();
+      if (selectedBinId) {
+        payload.append("binId", selectedBinId);
+      }
+      payload.append("wardName", wardName.trim());
+      payload.append("binLocation", location.trim());
+      payload.append("reportedFill", String(fillLevel));
+      payload.append("wasteType", wasteType);
+      payload.append("notes", notes.trim());
+
+      const file = f.get("photo") as File | null;
+      if (file && file.size > 0) {
+        payload.append("photo", file);
+      }
+
+      const resultMsg = await submitBinReport(payload);
+      setMsg(resultMsg);
+      showToast("Bin fill report submitted successfully!");
+      setNotes("");
+      clearPhoto();
+      formEl.reset();
+      setBins(await fetchBins());
+    } catch (err) {
+      const errText = err instanceof Error ? err.message : "Could not submit report.";
+      setErrorMsg(errText);
+      showToast(errText, "error");
+    } finally {
+      setBusy(false);
+    }
   }
+
+  const fillGuidance =
+    fillLevel >= 80
+      ? "Critical — pickup dispatch recommended"
+      : fillLevel >= 50
+        ? "Filling up — monitor soon"
+        : "Low — space available";
 
   return (
     <div className="container">
@@ -36,8 +161,8 @@ export default function ReportPage() {
         <span className="eyebrow">COMMUNITY REPORTING</span>
         <h1>Report an e-waste bin</h1>
         <p className="muted">
-          Share a bin condition update. Photo-based AI assessment is a future integration; this form
-          currently records your manual estimate.
+          Select a mapped bin or enter a landmark, slide to tell us how full it is, and help keep
+          collection routes accurate.
         </p>
       </div>
       <form className="form-card" onSubmit={submit}>
@@ -45,67 +170,180 @@ export default function ReportPage() {
           Please do not upload faces, vehicle plates or other personal information. Never approach
           unsafe or overflowing waste.
         </div>
-        <div className="form-row">
-          <div className="form-group">
-            <label>Ward name</label>
-            <select name="ward" required>
-              {[
-                "Shivajinagar",
-                "Vasanth Nagar",
-                "Jayanagar",
-                "Basavanagudi",
-                "Koramangala",
-                "BTM Layout",
-                "Indiranagar",
-                "Marathahalli",
-                "Whitefield",
-                "Malleshwaram",
-                "Rajajinagar",
-                "Yelahanka",
-              ].map((x) => (
-                <option key={x}>{x}</option>
-              ))}
-            </select>
-          </div>
-          <div className="form-group">
-            <label>Waste category</label>
-            <select name="type">
-              <option>Mixed e-waste</option>
-              <option>Phones and tablets</option>
-              <option>Computers and accessories</option>
-              <option>Batteries</option>
-              <option>Small appliances</option>
-            </select>
-          </div>
-        </div>
+
         <div className="form-group">
-          <label>Bin location / landmark</label>
-          <input name="location" required placeholder="Street, landmark or collection point" />
-        </div>
-        <div className="form-group">
-          <label>Estimated fill level</label>
-          <select name="fill">
-            <option value="25">Low – 25%</option>
-            <option value="50">Medium – 50%</option>
-            <option value="75">High – 75%</option>
-            <option value="100">Full – 100%</option>
+          <label htmlFor="report-bin-select">Select bin from map (optional)</label>
+          <select
+            id="report-bin-select"
+            value={selectedBinId}
+            onChange={(e) => handleSelectBin(e.target.value)}
+          >
+            <option value="">
+              {bins.length > 0
+                ? "Other / enter custom bin location"
+                : "No bins mapped yet — enter location below"}
+            </option>
+            {bins.map((b) => (
+              <option key={b.id} value={String(b.id)}>
+                {b.name} ({b.wardName} · currently {b.fill}%)
+              </option>
+            ))}
           </select>
         </div>
-        <div className="form-group">
-          <label>Upload photo (optional)</label>
-          <input name="photo" type="file" accept="image/*" />
+
+        <div className="form-row">
+          <div className="form-group">
+            <label htmlFor="report-ward">Ward name</label>
+            <input
+              id="report-ward"
+              list="report-ward-list"
+              value={wardName}
+              onChange={(e) => setWardName(e.target.value)}
+              placeholder="Enter or select ward"
+              required
+            />
+            <datalist id="report-ward-list">
+              {wards.map((w) => (
+                <option key={w.id} value={w.name} />
+              ))}
+            </datalist>
+          </div>
+          <div className="form-group">
+            <label htmlFor="report-location">Bin location / landmark</label>
+            <input
+              id="report-location"
+              value={location}
+              onChange={(e) => setLocation(e.target.value)}
+              required
+              placeholder="Street, landmark or collection point"
+            />
+          </div>
         </div>
+
         <div className="form-group">
-          <label>Additional notes</label>
-          <textarea name="notes" rows={3} placeholder="Describe the bin condition…" />
+          <label>Waste category</label>
+          <div className="category-chips" role="radiogroup" aria-label="Waste category">
+            {WASTE_TYPES.map((type) => (
+              <button
+                key={type}
+                type="button"
+                className={`category-chip ${wasteType === type ? "active" : ""}`}
+                onClick={() => setWasteType(type)}
+              >
+                {type}
+              </button>
+            ))}
+          </div>
         </div>
+
+        <div className="form-group">
+          <div className="fill-live-banner">
+            <div>
+              <label htmlFor="report-fill-range" style={{ margin: 0, display: "block" }}>
+                How full is the bin?
+              </label>
+              <span className="small">{fillGuidance}</span>
+            </div>
+            <span
+              className={`tag ${
+                fillLevel >= 80 ? "red" : fillLevel >= 50 ? "yellow" : ""
+              }`}
+            >
+              <span className="mono-num" style={{ fontSize: 13 }}>
+                {fillLevel}%
+              </span>
+            </span>
+          </div>
+          <input
+            id="report-fill-range"
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={fillLevel}
+            onChange={(e) => setFillLevel(Number(e.target.value))}
+          />
+          <div className="progress" style={{ margin: "8px 0" }}>
+            <span
+              style={{
+                width: `${fillLevel}%`,
+                background:
+                  fillLevel >= 80 ? "#dc2626" : fillLevel >= 50 ? "#d97706" : "#2e9b5b",
+              }}
+            />
+          </div>
+          <div className="fill-presets">
+            {[
+              [0, "Empty (0%)"],
+              [25, "Low (25%)"],
+              [50, "Half (50%)"],
+              [75, "High (75%)"],
+              [100, "Full (100%)"],
+            ].map(([val, label]) => (
+              <button
+                key={String(val)}
+                type="button"
+                className={`preset-btn ${fillLevel === Number(val) ? "active" : ""}`}
+                onClick={() => setFillLevel(Number(val))}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="form-group">
+          <label htmlFor="report-photo">Upload photo (optional)</label>
+          <input
+            ref={fileInputRef}
+            id="report-photo"
+            name="photo"
+            type="file"
+            accept="image/*"
+            onChange={handlePhotoChange}
+          />
+          {photoPreviewUrl && (
+            <div className="photo-preview-box">
+              <img src={photoPreviewUrl} alt="Selected bin preview" />
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 13, fontWeight: 700 }}>{photoName}</div>
+                <div className="small">Ready to upload with report</div>
+              </div>
+              <button type="button" className="preset-btn" onClick={clearPhoto}>
+                Remove
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="form-group">
+          <label htmlFor="report-notes">Additional notes</label>
+          <textarea
+            id="report-notes"
+            rows={3}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Describe the bin condition…"
+          />
+        </div>
+
+        {errorMsg && (
+          <div className="auth-error" role="alert" style={{ marginBottom: 14 }}>
+            {errorMsg}
+          </div>
+        )}
+
         <button className="btn" disabled={busy}>
           {busy ? "Submitting…" : "Submit report"}
         </button>
+
         {msg && (
-          <p className="small" role="status">
-            {msg}
-          </p>
+          <div className="auth-success" role="status" style={{ marginTop: 14 }}>
+            {msg}{" "}
+            <Link to="/explore" style={{ fontWeight: 700, textDecoration: "underline" }}>
+              View updated map →
+            </Link>
+          </div>
         )}
       </form>
     </div>

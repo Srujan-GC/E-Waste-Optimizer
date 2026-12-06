@@ -1,23 +1,43 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, MapPin, Camera, CalendarCheck, Trophy, Recycle, Leaf, ShieldCheck } from "lucide-react";
-import { stats as defaultStats, wards as defaultWards } from "@/lib/data";
-import { fetchStats, fetchWards } from "@/lib/api";
+import {
+  ArrowRight,
+  CalendarCheck,
+  Camera,
+  Leaf,
+  MapPin,
+  Recycle,
+  ShieldCheck,
+  Trophy,
+} from "lucide-react";
+import { DATA_CHANGE_EVENT, fetchStats, fetchWards, type Stats } from "@/lib/api";
+import type { Ward } from "@/lib/data";
+import EcoWardLogo from "@/components/EcoWardLogo";
+import { Reveal } from "@/components/ScrollReveal";
 
 export default function HomePage() {
-  const [stats, setStats] = useState(defaultStats);
-  const [wards, setWards] = useState(defaultWards);
+  const [stats, setStats] = useState<Stats>({
+    wards: 0,
+    bins: 0,
+    centres: 0,
+    completedPickups: 0,
+  });
+  const [wards, setWards] = useState<Ward[]>([]);
 
   useEffect(() => {
     let active = true;
-    fetchStats().then((s) => {
-      if (active) setStats(s);
-    });
-    fetchWards().then((w) => {
-      if (active && w.length > 0) setWards(w);
-    });
+    const load = () => {
+      Promise.all([fetchStats(), fetchWards()]).then(([s, w]) => {
+        if (!active) return;
+        setStats(s);
+        setWards(w);
+      });
+    };
+    load();
+    window.addEventListener(DATA_CHANGE_EVENT, load);
     return () => {
       active = false;
+      window.removeEventListener(DATA_CHANGE_EVENT, load);
     };
   }, []);
 
@@ -33,140 +53,207 @@ export default function HomePage() {
               Give your old electronics a <span style={{ color: "#16834a" }}>better future.</span>
             </h1>
             <p>
-              Find responsible e-waste drop-off points, report bin status and arrange a convenient
-              pickup — all in one place.
+              Find responsible e-waste drop-off points, report live bin fill levels and arrange a
+              convenient doorstep pickup — all in one place.
             </p>
             <div className="hero-actions">
               <Link className="btn" to="/explore">
                 Find a collection point <ArrowRight size={17} />
               </Link>
               <Link className="btn light" to="/report">
-                Report a bin
+                Report bin fill
+              </Link>
+              <Link className="btn outline" to="/pickup">
+                Book pickup
               </Link>
             </div>
             <div className="small" style={{ marginTop: 18 }}>
-              ♻ A smarter, cleaner city starts with one responsible action.
+              A smarter, cleaner city starts with one responsible action.
             </div>
           </div>
           <div className="hero-art">
             <div className="art-circle" />
-            <div className="big-leaf">♻️</div>
-            <div className="art-card one">
-              <span className="tag">CITY SNAPSHOT</span>
-              <h3 style={{ fontSize: 27, margin: "12px 0 4px" }}>{stats.wards} wards</h3>
-              <span className="small">Ward directory prototype</span>
+            <div className="big-leaf" aria-hidden="true">
+              <EcoWardLogo size={126} variant="hero" />
             </div>
-            <div className="art-card two">
-              <b>Make it count 🌱</b>
-              <p className="small">Report a bin, recycle responsibly and earn points.</p>
-              <span className="tag">+50 ECO POINTS</span>
-            </div>
+            <Link to="/explore" className="art-card one">
+              <span className="tag">CITY NETWORK</span>
+              <h3 style={{ fontSize: 27, margin: "12px 0 4px" }} className="mono-num">
+                {stats.wards} {stats.wards === 1 ? "ward" : "wards"}
+              </h3>
+              <span className="small">
+                {stats.bins} active {stats.bins === 1 ? "bin" : "bins"} mapped →
+              </span>
+            </Link>
+            <Link to="/rewards" className="art-card two">
+              <b>Make it count</b>
+              <p className="small" style={{ margin: "6px 0 10px" }}>
+                Verify a bin report or complete a pickup to climb the leaderboard.
+              </p>
+              <span className="tag">+50 / +100 PTS</span>
+            </Link>
           </div>
         </div>
       </section>
+
       <section className="container">
         <div className="stats">
           {(
             [
-              ["Ward directory", stats.wards],
-              ["Demo bin records", stats.bins],
-              ["Centre records", stats.centres],
-              ["Sample recycled (kg)", stats.recycled],
+              ["Registered wards", stats.wards, "/wards"],
+              ["E-waste bins", stats.bins, "/explore"],
+              ["Collection centres", stats.centres, "/explore"],
+              ["Completed pickups", stats.completedPickups, "/pickup"],
             ] as const
-          ).map(([l, v]) => (
-            <div className="stat" key={l}>
-              <span className="small">{l}</span>
-              <strong>{v}</strong>
-              <span className="small">Prototype figures · not live data</span>
-            </div>
+          ).map(([label, value, href], index) => (
+            <Reveal key={label} delayMs={index * 60}>
+              <Link className="stat card-interactive" style={{ display: "block" }} to={href}>
+                <span className="small">{label}</span>
+                <strong className="mono-num">{value}</strong>
+                <span className="small">View live details →</span>
+              </Link>
+            </Reveal>
           ))}
         </div>
       </section>
+
       <section className="section container">
-        <div className="section-head">
-          <div>
-            <span className="eyebrow">HOW IT WORKS</span>
-            <h2>From e-waste to a better city</h2>
-            <p className="muted">Simple tools that help residents take the right next step.</p>
+        <Reveal>
+          <div className="section-head">
+            <div>
+              <span className="eyebrow">HOW IT WORKS</span>
+              <h2>From e-waste to a better city</h2>
+              <p className="muted">Choose an operation below to jump straight into action.</p>
+            </div>
+            <Link className="btn light" to="/explore">
+              Open interactive map <ArrowRight size={16} />
+            </Link>
           </div>
-          <Link className="btn light" to="/explore">
-            Explore platform <ArrowRight size={16} />
-          </Link>
-        </div>
+        </Reveal>
         <div className="grid3">
           {(
             [
               [
                 MapPin,
                 "Find nearby",
-                "Explore collection locations on a city map and browse ward-level information.",
+                "Explore mapped bins and collection centres across Bengaluru wards.",
+                "/explore",
+                "Open city map →",
               ],
               [
                 Camera,
                 "Report a bin",
-                "Share a photo and a fill-level estimate so the community can keep information fresh.",
+                "Share a photo and slide the fill gauge so collection teams can dispatch quickly.",
+                "/report",
+                "Report fill level →",
               ],
               [
                 CalendarCheck,
                 "Book a pickup",
-                "Send a collection request and track its progress from your dashboard.",
+                "Schedule doorstep e-waste collection and track live status updates.",
+                "/pickup",
+                "Schedule pickup →",
               ],
               [
                 Trophy,
                 "Earn rewards",
-                "Collect points for verified recycling activity and celebrate your impact.",
+                "Collect eco points for verified bin reports and completed pickups.",
+                "/rewards",
+                "View leaderboard →",
               ],
               [
                 Recycle,
-                "Track impact",
-                "See sample city insights and ward-level recycling activity.",
+                "Track ward fill",
+                "Inspect live bin density and average fill across registered Bengaluru wards.",
+                "/wards",
+                "Browse wards →",
               ],
               [
                 ShieldCheck,
-                "Recycle responsibly",
-                "Check authorization details before handing over electronic waste.",
+                "Manage operations",
+                "Pin new bins on the map, review reports, and verify centres in Admin.",
+                "/admin",
+                "Open Admin console →",
               ],
             ] as const
-          ).map(([Icon, title, desc]) => (
-            <div className="card" key={title}>
-              <div className="feature-icon">
-                <Icon size={22} />
-              </div>
-              <h3>{title}</h3>
-              <p>{desc}</p>
-            </div>
+          ).map(([Icon, title, desc, href, cta], index) => (
+            <Reveal key={title} delayMs={index * 65}>
+              <Link className="card card-interactive" style={{ display: "block", height: "100%" }} to={href}>
+                <div className="feature-icon">
+                  <Icon size={22} />
+                </div>
+                <h3>{title}</h3>
+                <p>{desc}</p>
+                <span className="small" style={{ color: "#14532d", fontWeight: 700 }}>
+                  {cta}
+                </span>
+              </Link>
+            </Reveal>
           ))}
         </div>
       </section>
+
       <section className="section" style={{ background: "#edf6ef" }}>
         <div className="container">
-          <div className="section-head">
-            <div>
-              <span className="eyebrow">START LOCAL</span>
-              <h2>Explore Bengaluru wards</h2>
-              <p className="muted">
-                A starter directory with sample ward records. Replace with official ward GIS data.
-              </p>
-            </div>
-            <Link className="btn" to="/wards">
-              View all wards <ArrowRight size={16} />
-            </Link>
-          </div>
-          <div className="grid3">
-            {wards.slice(0, 3).map((w) => (
-              <div className="card" key={w.id}>
-                <span className="tag">{w.corporation}</span>
-                <h3>{w.name}</h3>
-                <p>
-                  {w.bins} sample bins · {w.centres} sample centres
+          <Reveal>
+            <div className="section-head">
+              <div>
+                <span className="eyebrow">START LOCAL</span>
+                <h2>Explore Bengaluru wards</h2>
+                <p className="muted">
+                  Live ward directory populated by administrators and community bin updates.
                 </p>
-                <div className="progress">
-                  <span style={{ width: w.fill + "%" }} />
-                </div>
-                <span className="small">Estimated demo fill level: {w.fill}%</span>
               </div>
-            ))}
-          </div>
+              <Link className="btn" to="/wards">
+                View all wards <ArrowRight size={16} />
+              </Link>
+            </div>
+          </Reveal>
+          {wards.length === 0 ? (
+            <Reveal delayMs={80}>
+              <div className="card">
+                <h3>No wards added yet</h3>
+                <p>
+                  Open the Admin console to register Bengaluru wards, pin e-waste bins on the map,
+                  and add collection centres.
+                </p>
+                <div style={{ marginTop: 14 }}>
+                  <Link className="btn light" to="/admin">
+                    Open Admin setup →
+                  </Link>
+                </div>
+              </div>
+            </Reveal>
+          ) : (
+            <div className="grid3">
+              {wards.slice(0, 3).map((w, index) => (
+                <Reveal key={w.id} delayMs={index * 70}>
+                  <Link
+                    className="card card-interactive"
+                    style={{ display: "block", height: "100%" }}
+                    to={`/explore?q=${encodeURIComponent(w.name)}`}
+                  >
+                    <span className="tag">{w.corporation}</span>
+                    <h3>{w.name}</h3>
+                    <p>
+                      {w.bins} {w.bins === 1 ? "bin" : "bins"} · {w.centres}{" "}
+                      {w.centres === 1 ? "centre" : "centres"}
+                    </p>
+                    <div className="progress">
+                      <span
+                        style={{
+                          width: w.fill + "%",
+                          background:
+                            w.fill >= 80 ? "#dc2626" : w.fill >= 50 ? "#d97706" : "#2e9b5b",
+                        }}
+                      />
+                    </div>
+                    <span className="small">Average bin fill level: {w.fill}% · Inspect →</span>
+                  </Link>
+                </Reveal>
+              ))}
+            </div>
+          )}
         </div>
       </section>
     </>

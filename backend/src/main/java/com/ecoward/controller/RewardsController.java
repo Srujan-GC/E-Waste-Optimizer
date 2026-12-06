@@ -19,22 +19,13 @@ public class RewardsController {
 
     @GetMapping("/leaderboard")
     public List<Map<String, Object>> leaderboard() {
-        List<UserAccount> top = userRepository.findTop10ByOrderByPointsDesc();
-        if (!top.isEmpty()) {
-            return top.stream()
-                    .map(u -> Map.<String, Object>of(
-                            "resident", u.getFullName(),
-                            "ward", u.getWardName(),
-                            "points", u.getPoints()
-                    ))
-                    .toList();
-        }
-        return List.of(
-                Map.of("resident", "Aarav K.", "ward", "Jayanagar", "points", 1280),
-                Map.of("resident", "Meera S.", "ward", "Indiranagar", "points", 1120),
-                Map.of("resident", "Rohan P.", "ward", "Koramangala", "points", 940),
-                Map.of("resident", "Ananya R.", "ward", "Whitefield", "points", 820),
-                Map.of("resident", "You", "ward", "Your ward", "points", 150)
-        );
+        List<UserAccount> top = userRepository.findTop10ByRoleOrderByPointsDesc("RESIDENT");
+        return top.stream()
+                .map(u -> Map.<String, Object>of(
+                        "resident", u.getFullName(),
+                        "ward", u.getWardName(),
+                        "points", u.getPoints()
+                ))
+                .toList();
     }
 }

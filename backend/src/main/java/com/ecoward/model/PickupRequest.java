@@ -34,6 +34,7 @@ public class PickupRequest {
 
     private String wasteCategory;
     private String preferredDate;
+    private String userEmail;
 
     @Column(length = 1000)
     private String notes;
@@ -54,6 +55,8 @@ public class PickupRequest {
     public void setWasteCategory(String wasteCategory) { this.wasteCategory = wasteCategory; }
     public String getPreferredDate() { return preferredDate; }
     public void setPreferredDate(String preferredDate) { this.preferredDate = preferredDate; }
+    public String getUserEmail() { return userEmail; }
+    public void setUserEmail(String userEmail) { this.userEmail = userEmail; }
     public String getNotes() { return notes; }
     public void setNotes(String notes) { this.notes = notes; }
     public String getStatus() { return status; }
