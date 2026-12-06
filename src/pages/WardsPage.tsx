@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Reveal } from "@/components/ScrollReveal";
+import { AnimatedNumber, Reveal } from "@/components/ScrollReveal";
+import { InteractiveTiltCard } from "@/components/MotionPrimitives";
 import { DATA_CHANGE_EVENT, fetchWards } from "@/lib/api";
 import type { Ward } from "@/lib/data";
 
@@ -48,7 +49,7 @@ export default function WardsPage() {
   return (
     <div className="container">
       <div className="pagehead">
-        <span className="eyebrow">WARD DIRECTORY</span>
+        <span className="eyebrow">Ward Directory</span>
         <h1>Bengaluru city wards</h1>
         <p className="muted">
           Live directory of registered wards, active e-waste bins, and collection centres. Click a
@@ -97,35 +98,40 @@ export default function WardsPage() {
             {shown.map((w) => (
               <Link
                 to={`/explore?q=${encodeURIComponent(w.name)}`}
-                className="ward-card"
                 key={w.id}
+                style={{ display: "block" }}
               >
-                <span className="tag">{w.corporation}</span>
-                <h3 style={{ marginTop: 12 }}>{w.name}</h3>
-                <p className="small">
-                  Ward #{w.id} · {w.area}
-                </p>
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
-                  <b>Average bin fill</b>
-                  <b className="mono-num">{w.fill}%</b>
-                </div>
-                <div className="progress">
-                  <span
-                    style={{
-                      width: w.fill + "%",
-                      background: w.fill >= 80 ? "#dc2626" : w.fill >= 50 ? "#d97706" : "#2e9b5b",
-                    }}
-                  />
-                </div>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <p className="small" style={{ margin: 0 }}>
-                    {w.bins} {w.bins === 1 ? "bin" : "bins"} · {w.centres}{" "}
-                    {w.centres === 1 ? "centre" : "centres"}
-                  </p>
-                  <span className="small" style={{ color: "#14532d", fontWeight: 700 }}>
-                    Inspect map →
-                  </span>
-                </div>
+                <InteractiveTiltCard className="ward-card" style={{ height: "100%" }}>
+                  <div className="small" style={{ color: "#6ee7b7", fontWeight: 700 }}>
+                    {w.corporation} · Ward #{w.id}
+                  </div>
+                  <h3 style={{ marginTop: 8 }}>{w.name}</h3>
+                  <p className="small">{w.area}</p>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
+                    <b>Average bin fill</b>
+                    <b className="mono-num">
+                      <AnimatedNumber value={w.fill} suffix="%" />
+                    </b>
+                  </div>
+                  <div className="progress">
+                    <span
+                      style={{
+                        width: w.fill + "%",
+                        background:
+                          w.fill >= 80 ? "#f43f5e" : w.fill >= 50 ? "#f59e0b" : "#10b981",
+                      }}
+                    />
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <p className="small" style={{ margin: 0 }}>
+                      {w.bins} {w.bins === 1 ? "bin" : "bins"} · {w.centres}{" "}
+                      {w.centres === 1 ? "centre" : "centres"}
+                    </p>
+                    <span className="small" style={{ color: "#6ee7b7", fontWeight: 700 }}>
+                      Inspect map →
+                    </span>
+                  </div>
+                </InteractiveTiltCard>
               </Link>
             ))}
           </div>

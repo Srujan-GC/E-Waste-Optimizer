@@ -1,5 +1,6 @@
 import { Suspense, lazy } from "react";
 import type { MapViewProps } from "@/components/MapView";
+import { EcosystemLoader } from "@/components/MotionPrimitives";
 
 const MapView = lazy(() => import("@/components/MapView"));
 
@@ -13,9 +14,10 @@ export default function MapLoader(props: MapViewProps) {
             style={{
               display: "grid",
               placeItems: "center",
+              border: 0,
             }}
           >
-            Loading Bengaluru map...
+            <EcosystemLoader label="Initializing Bengaluru spatial grid…" />
           </div>
         }
       >

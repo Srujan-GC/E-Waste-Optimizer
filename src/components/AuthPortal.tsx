@@ -191,8 +191,8 @@ export default function AuthPortal({ initialMode = "login" }: { initialMode?: Au
         <aside className="auth-showcase">
           <div>
             <Link to="/" className="auth-showcase-brand">
-              <EcoWardLogo size={38} variant="light" />
-              <span>EcoWard Bengaluru</span>
+              <EcoWardLogo size={38} variant="app-icon" />
+              <span>E-WASTE OPTIMIZER</span>
             </Link>
 
             <div className="auth-showcase-copy" style={{ marginTop: 28 }}>
@@ -321,8 +321,13 @@ export default function AuthPortal({ initialMode = "login" }: { initialMode?: Au
             </button>
           </div>
 
+          <div key={`${mode}-${recoveryOpen ? "rec" : "form"}`} className="panel-switch">
           <div className="auth-panel-head">
-            <h2>{mode === "login" ? "Sign in to your account" : "Create your EcoWard account"}</h2>
+            <h2>
+              {mode === "login"
+                ? "Sign in to your account"
+                : "Create your E-Waste Optimizer account"}
+            </h2>
             <p>
               {mode === "login"
                 ? "Enter your email and password to access your dashboard."
@@ -541,13 +546,14 @@ export default function AuthPortal({ initialMode = "login" }: { initialMode?: Au
                       ? "Signing in..."
                       : "Creating account..."
                     : mode === "login"
-                      ? "Sign in to EcoWard"
-                      : "Create EcoWard account"}
+                      ? "Sign in to E-Waste Optimizer"
+                      : "Create account"}
                 </span>
                 <ArrowRight size={16} />
               </button>
             </form>
           )}
+          </div>
         </div>
       </div>
     </section>

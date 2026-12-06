@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { Reveal } from "@/components/ScrollReveal";
+import { MagneticButton } from "@/components/MotionPrimitives";
 import { DATA_CHANGE_EVENT, fetchBins, fetchWards, getStoredUser, submitBinReport } from "@/lib/api";
 import type { EwasteBin, Ward } from "@/lib/data";
 import { showToast } from "@/lib/toast";
@@ -158,18 +160,19 @@ export default function ReportPage() {
   return (
     <div className="container">
       <div className="pagehead">
-        <span className="eyebrow">COMMUNITY REPORTING</span>
+        <span className="eyebrow">Community Reporting</span>
         <h1>Report an e-waste bin</h1>
         <p className="muted">
           Select a mapped bin or enter a landmark, slide to tell us how full it is, and help keep
           collection routes accurate.
         </p>
       </div>
-      <form className="form-card" onSubmit={submit}>
-        <div className="notice" style={{ marginBottom: 18 }}>
-          Please do not upload faces, vehicle plates or other personal information. Never approach
-          unsafe or overflowing waste.
-        </div>
+      <Reveal>
+        <form className="form-card" onSubmit={submit}>
+          <div className="notice" style={{ marginBottom: 18 }}>
+            Please do not upload faces, vehicle plates or other personal information. Never approach
+            unsafe or overflowing waste.
+          </div>
 
         <div className="form-group">
           <label htmlFor="report-bin-select">Select bin from map (optional)</label>
@@ -268,7 +271,7 @@ export default function ReportPage() {
               style={{
                 width: `${fillLevel}%`,
                 background:
-                  fillLevel >= 80 ? "#dc2626" : fillLevel >= 50 ? "#d97706" : "#2e9b5b",
+                  fillLevel >= 80 ? "#f43f5e" : fillLevel >= 50 ? "#f59e0b" : "#10b981",
               }}
             />
           </div>
@@ -304,10 +307,15 @@ export default function ReportPage() {
           />
           {photoPreviewUrl && (
             <div className="photo-preview-box">
-              <img src={photoPreviewUrl} alt="Selected bin preview" />
+              <div className="photo-preview-frame">
+                <img src={photoPreviewUrl} alt="Selected bin preview" />
+                <span className="photo-scan-bar" aria-hidden="true" />
+              </div>
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: 13, fontWeight: 700 }}>{photoName}</div>
-                <div className="small">Ready to upload with report</div>
+                <div className="small" style={{ color: "#6ee7b7" }}>
+                  Inspection image verified &amp; ready for upload
+                </div>
               </div>
               <button type="button" className="preset-btn" onClick={clearPhoto}>
                 Remove
@@ -333,9 +341,9 @@ export default function ReportPage() {
           </div>
         )}
 
-        <button className="btn" disabled={busy}>
+        <MagneticButton type="submit" className="btn" disabled={busy}>
           {busy ? "Submitting…" : "Submit report"}
-        </button>
+        </MagneticButton>
 
         {msg && (
           <div className="auth-success" role="status" style={{ marginTop: 14 }}>
@@ -345,7 +353,8 @@ export default function ReportPage() {
             </Link>
           </div>
         )}
-      </form>
+        </form>
+      </Reveal>
     </div>
   );
 }

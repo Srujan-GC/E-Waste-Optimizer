@@ -1,19 +1,22 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import {
-  ArrowRight,
-  CalendarCheck,
-  Camera,
-  Leaf,
-  MapPin,
-  Recycle,
-  ShieldCheck,
-  Trophy,
-} from "lucide-react";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { ArrowRight, BarChart3, Leaf } from "lucide-react";
 import { DATA_CHANGE_EVENT, fetchStats, fetchWards, type Stats } from "@/lib/api";
 import type { Ward } from "@/lib/data";
 import EcoWardLogo from "@/components/EcoWardLogo";
-import { Reveal } from "@/components/ScrollReveal";
+import { AnimatedNumber, Reveal } from "@/components/ScrollReveal";
+import {
+  InteractiveTiltCard,
+  MagneticLink,
+  MotionTextReveal,
+} from "@/components/MotionPrimitives";
+import ScrollytellingStage from "@/components/ScrollytellingStage";
+
+gsap.registerPlugin(ScrollTrigger);
+
+const HeroScene3D = lazy(() => import("@/components/HeroScene3D"));
 
 export default function HomePage() {
   const [stats, setStats] = useState<Stats>({
@@ -23,6 +26,13 @@ export default function HomePage() {
     completedPickups: 0,
   });
   const [wards, setWards] = useState<Ward[]>([]);
+  const [heroScrollFactor, setHeroScrollFactor] = useState(0);
+
+  const heroSectionRef = useRef<HTMLElement | null>(null);
+  const heroCopyRef = useRef<HTMLDivElement | null>(null);
+  const heroArtRef = useRef<HTMLDivElement | null>(null);
+  const heroCardOneRef = useRef<HTMLAnchorElement | null>(null);
+  const heroCardTwoRef = useRef<HTMLAnchorElement | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -41,214 +51,297 @@ export default function HomePage() {
     };
   }, []);
 
+  // GSAP ScrollTrigger hero depth parallax + 3D assembly scroll scrub
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const section = heroSectionRef.current;
+    if (!section) return;
+
+    const ctx = gsap.context(() => {
+      if (heroCopyRef.current) {
+        gsap.to(heroCopyRef.current, {
+          y: -18,
+          ease: "none",
+          scrollTrigger: {
+            trigger: section,
+            start: "top top",
+            end: "bottom top",
+            scrub: true,
+          },
+        });
+      }
+
+      if (heroArtRef.current) {
+        gsap.to(heroArtRef.current, {
+          y: 26,
+          ease: "none",
+          scrollTrigger: {
+            trigger: section,
+            start: "top top",
+            end: "bottom top",
+            scrub: true,
+            onUpdate: (self) => {
+              setHeroScrollFactor(Number(self.progress.toFixed(3)));
+            },
+          },
+        });
+      }
+
+      if (heroCardOneRef.current) {
+        gsap.to(heroCardOneRef.current, {
+          y: -24,
+          ease: "none",
+          scrollTrigger: {
+            trigger: section,
+            start: "top top",
+            end: "bottom top",
+            scrub: true,
+          },
+        });
+      }
+
+      if (heroCardTwoRef.current) {
+        gsap.to(heroCardTwoRef.current, {
+          y: 22,
+          ease: "none",
+          scrollTrigger: {
+            trigger: section,
+            start: "top top",
+            end: "bottom top",
+            scrub: true,
+          },
+        });
+      }
+    }, heroSectionRef);
+
+    return () => ctx.revert();
+  }, []);
+
   return (
     <>
-      <section className="hero">
+      <section ref={heroSectionRef} className="hero hero-cinematic">
+        {/* Subtle animated SVG telemetry waveform behind hero */}
+        <svg className="hero-telemetry-wave" viewBox="0 0 1440 320" aria-hidden="true">
+          <path
+            className="hero-wave-path"
+            d="M0 240 C 220 180, 420 290, 680 190 C 920 100, 1180 250, 1440 140"
+            fill="none"
+            stroke="rgba(52, 211, 153, 0.16)"
+            strokeWidth="1.5"
+          />
+          <path
+            className="hero-wave-path hero-wave-path--delayed"
+            d="M0 270 C 280 210, 520 300, 790 210 C 1060 120, 1260 270, 1440 190"
+            fill="none"
+            stroke="rgba(163, 230, 53, 0.12)"
+            strokeWidth="1.2"
+          />
+        </svg>
+
         <div className="container hero-grid">
-          <div>
+          <div ref={heroCopyRef} className="hero-copy-col">
             <span className="eyebrow">
-              <Leaf size={14} /> SMARTER RECYCLING FOR BENGALURU
+              <Leaf size={14} /> Bengaluru Circular Electronics Network
             </span>
-            <h1>
-              Give your old electronics a <span style={{ color: "#16834a" }}>better future.</span>
-            </h1>
+
+            <MotionTextReveal
+              as="h1"
+              className="hero-display-headline"
+              lines={[
+                { text: "THE FUTURE" },
+                { text: "IS NOT WASTE.", highlight: true },
+              ]}
+            />
+
             <p>
-              Find responsible e-waste drop-off points, report live bin fill levels and arrange a
-              convenient doorstep pickup — all in one place.
+              Locate responsible e-waste drop-off bins, report live capacity levels, and schedule
+              zero-landfill doorstep pickups across Bengaluru in real time.
             </p>
+
             <div className="hero-actions">
-              <Link className="btn" to="/explore">
-                Find a collection point <ArrowRight size={17} />
-              </Link>
-              <Link className="btn light" to="/report">
-                Report bin fill
-              </Link>
-              <Link className="btn outline" to="/pickup">
-                Book pickup
+              <MagneticLink className="btn" to="/explore">
+                <span>Find a collection point</span>
+                <ArrowRight size={17} />
+              </MagneticLink>
+              <MagneticLink className="btn light" to="/dashboard">
+                <BarChart3 size={16} />
+                <span>Open data dashboard</span>
+              </MagneticLink>
+              <MagneticLink className="btn outline" to="/report">
+                <span>Report bin fill</span>
+              </MagneticLink>
+            </div>
+
+            <div className="hero-submeta small">
+              <span>Live municipal mapping</span>
+              <span aria-hidden="true">·</span>
+              <span>Community fill verification</span>
+              <span aria-hidden="true">·</span>
+              <Link to="/brand" style={{ color: "#6ee7b7" }}>
+                Brand identity system →
               </Link>
             </div>
-            <div className="small" style={{ marginTop: 18 }}>
-              A smarter, cleaner city starts with one responsible action.
-            </div>
+
+            <p className="hero-drag-hint small">
+              Grab an object. Move it. Explore the future of responsible recycling.
+            </p>
           </div>
-          <div className="hero-art">
-            <div className="art-circle" />
-            <div className="big-leaf" aria-hidden="true">
-              <EcoWardLogo size={126} variant="hero" />
-            </div>
-            <Link to="/explore" className="art-card one">
-              <span className="tag">CITY NETWORK</span>
-              <h3 style={{ fontSize: 27, margin: "12px 0 4px" }} className="mono-num">
-                {stats.wards} {stats.wards === 1 ? "ward" : "wards"}
+
+          <div ref={heroArtRef} className="hero-art hero-art-3d">
+            <Suspense
+              fallback={
+                <div className="hero-3d-fallback" aria-hidden="true">
+                  <EcoWardLogo size={136} variant="hero" />
+                </div>
+              }
+            >
+              <HeroScene3D scrollFactor={heroScrollFactor} />
+            </Suspense>
+
+            <Link ref={heroCardOneRef} to="/explore" className="art-card one">
+              <span className="small" style={{ color: "#6ee7b7", fontWeight: 700 }}>
+                City Network
+              </span>
+              <h3 style={{ fontSize: 27, margin: "6px 0 4px" }} className="mono-num">
+                <AnimatedNumber value={stats.wards} />{" "}
+                {stats.wards === 1 ? "ward" : "wards"}
               </h3>
               <span className="small">
                 {stats.bins} active {stats.bins === 1 ? "bin" : "bins"} mapped →
               </span>
             </Link>
-            <Link to="/rewards" className="art-card two">
-              <b>Make it count</b>
-              <p className="small" style={{ margin: "6px 0 10px" }}>
-                Verify a bin report or complete a pickup to climb the leaderboard.
+
+            <Link ref={heroCardTwoRef} to="/rewards" className="art-card two">
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                <b>Eco Verification</b>
+                <span className="mono-num small" style={{ color: "#a3e635", fontWeight: 700 }}>
+                  +50 / +100 pts
+                </span>
+              </div>
+              <p className="small" style={{ margin: "6px 0 0" }}>
+                Verified reports and completed pickups climb the community leaderboard.
               </p>
-              <span className="tag">+50 / +100 PTS</span>
             </Link>
           </div>
         </div>
+
+        <a href="#network-metrics" className="hero-scroll-cue" aria-label="Scroll to explore live metrics">
+          <span className="small">Scroll to explore</span>
+          <span className="hero-scroll-line" aria-hidden="true">
+            <i />
+          </span>
+        </a>
       </section>
 
-      <section className="container">
+      <section id="network-metrics" className="container" style={{ paddingBottom: 46 }}>
         <div className="stats">
           {(
             [
-              ["Registered wards", stats.wards, "/wards"],
-              ["E-waste bins", stats.bins, "/explore"],
-              ["Collection centres", stats.centres, "/explore"],
-              ["Completed pickups", stats.completedPickups, "/pickup"],
+              ["Registered wards", stats.wards, "/wards", "stat-accent-emerald"],
+              ["E-waste bins", stats.bins, "/explore", "stat-accent-teal"],
+              ["Collection centres", stats.centres, "/explore", "stat-accent-sky"],
+              ["Completed pickups", stats.completedPickups, "/pickup", "stat-accent-amber"],
             ] as const
-          ).map(([label, value, href], index) => (
-            <Reveal key={label} delayMs={index * 60}>
-              <Link className="stat card-interactive" style={{ display: "block" }} to={href}>
-                <span className="small">{label}</span>
-                <strong className="mono-num">{value}</strong>
-                <span className="small">View live details →</span>
+          ).map(([label, value, href, accentClass], index) => (
+            <Reveal
+              key={label}
+              variant={index % 2 === 0 ? "scale" : "up"}
+              delayMs={index * 65}
+            >
+              <Link style={{ display: "block" }} to={href}>
+                <InteractiveTiltCard className={`stat card-interactive ${accentClass}`}>
+                  <div className="stat-top-bar" />
+                  <span className="small">{label}</span>
+                  <strong className="mono-num">
+                    <AnimatedNumber value={value} />
+                  </strong>
+                  <span className="small" style={{ color: "#6ee7b7" }}>
+                    View live details →
+                  </span>
+                </InteractiveTiltCard>
               </Link>
             </Reveal>
           ))}
         </div>
       </section>
 
-      <section className="section container">
-        <Reveal>
-          <div className="section-head">
-            <div>
-              <span className="eyebrow">HOW IT WORKS</span>
-              <h2>From e-waste to a better city</h2>
-              <p className="muted">Choose an operation below to jump straight into action.</p>
-            </div>
-            <Link className="btn light" to="/explore">
-              Open interactive map <ArrowRight size={16} />
-            </Link>
-          </div>
-        </Reveal>
-        <div className="grid3">
-          {(
-            [
-              [
-                MapPin,
-                "Find nearby",
-                "Explore mapped bins and collection centres across Bengaluru wards.",
-                "/explore",
-                "Open city map →",
-              ],
-              [
-                Camera,
-                "Report a bin",
-                "Share a photo and slide the fill gauge so collection teams can dispatch quickly.",
-                "/report",
-                "Report fill level →",
-              ],
-              [
-                CalendarCheck,
-                "Book a pickup",
-                "Schedule doorstep e-waste collection and track live status updates.",
-                "/pickup",
-                "Schedule pickup →",
-              ],
-              [
-                Trophy,
-                "Earn rewards",
-                "Collect eco points for verified bin reports and completed pickups.",
-                "/rewards",
-                "View leaderboard →",
-              ],
-              [
-                Recycle,
-                "Track ward fill",
-                "Inspect live bin density and average fill across registered Bengaluru wards.",
-                "/wards",
-                "Browse wards →",
-              ],
-              [
-                ShieldCheck,
-                "Manage operations",
-                "Pin new bins on the map, review reports, and verify centres in Admin.",
-                "/admin",
-                "Open Admin console →",
-              ],
-            ] as const
-          ).map(([Icon, title, desc, href, cta], index) => (
-            <Reveal key={title} delayMs={index * 65}>
-              <Link className="card card-interactive" style={{ display: "block", height: "100%" }} to={href}>
-                <div className="feature-icon">
-                  <Icon size={22} />
-                </div>
-                <h3>{title}</h3>
-                <p>{desc}</p>
-                <span className="small" style={{ color: "#14532d", fontWeight: 700 }}>
-                  {cta}
-                </span>
-              </Link>
-            </Reveal>
-          ))}
-        </div>
-      </section>
+      <ScrollytellingStage stats={stats} />
 
-      <section className="section" style={{ background: "#edf6ef" }}>
+      <section className="section">
         <div className="container">
-          <Reveal>
+          <Reveal variant="curtain">
             <div className="section-head">
               <div>
-                <span className="eyebrow">START LOCAL</span>
+                <span className="eyebrow sky">Start Local</span>
                 <h2>Explore Bengaluru wards</h2>
                 <p className="muted">
                   Live ward directory populated by administrators and community bin updates.
                 </p>
               </div>
-              <Link className="btn" to="/wards">
-                View all wards <ArrowRight size={16} />
-              </Link>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                <MagneticLink className="btn light" to="/dashboard">
+                  <BarChart3 size={16} />
+                  <span>Open data dashboard</span>
+                </MagneticLink>
+                <MagneticLink className="btn" to="/wards">
+                  <span>View all wards</span>
+                  <ArrowRight size={16} />
+                </MagneticLink>
+              </div>
             </div>
           </Reveal>
           {wards.length === 0 ? (
-            <Reveal delayMs={80}>
+            <Reveal variant="scale" delayMs={80}>
               <div className="card">
                 <h3>No wards added yet</h3>
                 <p>
                   Open the Admin console to register Bengaluru wards, pin e-waste bins on the map,
                   and add collection centres.
                 </p>
-                <div style={{ marginTop: 14 }}>
-                  <Link className="btn light" to="/admin">
+                <div style={{ marginTop: 14, display: "flex", gap: 10, flexWrap: "wrap" }}>
+                  <MagneticLink className="btn light" to="/admin">
                     Open Admin setup →
-                  </Link>
+                  </MagneticLink>
+                  <MagneticLink className="btn outline" to="/dashboard">
+                    Explore analytics dashboard →
+                  </MagneticLink>
                 </div>
               </div>
             </Reveal>
           ) : (
             <div className="grid3">
               {wards.slice(0, 3).map((w, index) => (
-                <Reveal key={w.id} delayMs={index * 70}>
+                <Reveal
+                  key={w.id}
+                  variant={index === 0 ? "left" : index === 2 ? "right" : "scale"}
+                  delayMs={index * 75}
+                >
                   <Link
-                    className="card card-interactive"
                     style={{ display: "block", height: "100%" }}
                     to={`/explore?q=${encodeURIComponent(w.name)}`}
                   >
-                    <span className="tag">{w.corporation}</span>
-                    <h3>{w.name}</h3>
-                    <p>
-                      {w.bins} {w.bins === 1 ? "bin" : "bins"} · {w.centres}{" "}
-                      {w.centres === 1 ? "centre" : "centres"}
-                    </p>
-                    <div className="progress">
-                      <span
-                        style={{
-                          width: w.fill + "%",
-                          background:
-                            w.fill >= 80 ? "#dc2626" : w.fill >= 50 ? "#d97706" : "#2e9b5b",
-                        }}
-                      />
-                    </div>
-                    <span className="small">Average bin fill level: {w.fill}% · Inspect →</span>
+                    <InteractiveTiltCard className="card card-interactive" style={{ height: "100%" }}>
+                      <div className="small" style={{ color: "#6ee7b7", fontWeight: 700 }}>
+                        {w.corporation} · Ward #{w.id}
+                      </div>
+                      <h3 style={{ marginTop: 8 }}>{w.name}</h3>
+                      <p>
+                        {w.bins} {w.bins === 1 ? "bin" : "bins"} · {w.centres}{" "}
+                        {w.centres === 1 ? "centre" : "centres"}
+                      </p>
+                      <div className="progress">
+                        <span
+                          style={{
+                            width: w.fill + "%",
+                            background:
+                              w.fill >= 80 ? "#f43f5e" : w.fill >= 50 ? "#f59e0b" : "#10b981",
+                          }}
+                        />
+                      </div>
+                      <span className="small" style={{ color: "#6ee7b7" }}>
+                        Average bin fill level: {w.fill}% · Inspect →
+                      </span>
+                    </InteractiveTiltCard>
                   </Link>
                 </Reveal>
               ))}

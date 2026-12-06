@@ -30,8 +30,10 @@ export default function Nav() {
     <div className={`nav-wrap ${scrolled ? "scrolled" : ""}`}>
       <header className="container nav">
         <Link className="brand" to="/" onClick={() => setMenuOpen(false)}>
-          <EcoWardLogo size={38} className="brandmark-svg" />
-          <span>EcoWard</span>
+          <EcoWardLogo size={34} variant="standalone" className="brandmark-svg" />
+          <span className="brand-wordmark-text">
+            E-WASTE <span className="brand-wordmark-accent">OPTIMIZER</span>
+          </span>
         </Link>
         <nav className="navlinks" aria-label="Primary navigation">
           <NavLink
@@ -45,6 +47,12 @@ export default function Nav() {
             className={({ isActive }) => `navlink ${isActive ? "active" : ""}`}
           >
             Wards
+          </NavLink>
+          <NavLink
+            to="/dashboard"
+            className={({ isActive }) => `navlink ${isActive ? "active" : ""}`}
+          >
+            Dashboard
           </NavLink>
           <NavLink
             to="/report"
@@ -108,6 +116,9 @@ export default function Nav() {
         </NavLink>
         <NavLink to="/admin" onClick={() => setMenuOpen(false)}>
           Admin console
+        </NavLink>
+        <NavLink to="/brand" onClick={() => setMenuOpen(false)}>
+          Brand identity
         </NavLink>
         <NavLink to="/login" onClick={() => setMenuOpen(false)}>
           {user ? "Switch account" : "Sign in"}

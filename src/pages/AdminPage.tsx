@@ -598,7 +598,7 @@ export default function AdminPage() {
             </ul>
             <p className="small" style={{ marginTop: 16 }}>
               Looking for the resident view?{" "}
-              <Link to="/explore" style={{ color: "#14532d", fontWeight: 700 }}>
+              <Link to="/explore" style={{ color: "#6ee7b7", fontWeight: 700 }}>
                 Open resident map →
               </Link>
             </p>
@@ -847,7 +847,7 @@ export default function AdminPage() {
                         style={{
                           width: `${editFill}%`,
                           background:
-                            editFill >= 80 ? "#dc2626" : editFill >= 50 ? "#d97706" : "#2e9b5b",
+                            editFill >= 80 ? "#f43f5e" : editFill >= 50 ? "#f59e0b" : "#10b981",
                         }}
                       />
                     </div>
