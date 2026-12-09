@@ -2,11 +2,18 @@ import type {
   BinReport,
   BinStatus,
   Centre,
+  DataImportLog,
+  DwccCentre,
   EwasteBin,
+  LocationSource,
   PickupBooking,
   PickupStatus,
+  ProposedCollectionPoint,
+  RecyclerRecord,
   Ward,
 } from "@/lib/data";
+import { matchPointToGbaWard, runFacilityIngestion } from "@/lib/gisIngestion";
+import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 
 const API_BASE =
   (import.meta.env.VITE_API_URL as string | undefined)?.trim().replace(/\/$/, "") || "";
@@ -15,9 +22,11 @@ const isBackendConfigured = Boolean(API_BASE);
 const TOKEN_KEY = "ecoward_token";
 const USER_KEY = "ecoward_user";
 const ACCOUNTS_KEY = "ecoward_accounts_v2";
-const WARDS_STORAGE_KEY = "ecoward_wards_v2";
+const WARDS_CUSTOM_KEY = "ecoward_wards_custom_v3";
 const BINS_STORAGE_KEY = "ecoward_bins_v2";
-const CENTRES_STORAGE_KEY = "ecoward_centres_v2";
+const CENTRES_STORAGE_KEY = "ecoward_centres_v3";
+const RECYCLERS_STORAGE_KEY = "ecoward_recyclers_v3";
+const IMPORT_LOGS_STORAGE_KEY = "ecoward_import_logs_v3";
 const REPORTS_STORAGE_KEY = "ecoward_reports_v2";
 const PICKUPS_STORAGE_KEY = "ecoward_pickups_v2";
 
@@ -30,6 +39,7 @@ export type Stats = {
   wards: number;
   bins: number;
   centres: number;
+  recyclers: number;
   completedPickups: number;
 };
 
@@ -67,8 +77,14 @@ type AccountRecord = {
   pickupsCount: number;
 };
 
+// In-memory cache for large GeoJSON GBA ward dataset (avoids overflowing 5MB localStorage quota)
+let gbaWardsCache: Ward[] | null = null;
+let cpcbRecyclersCache: RecyclerRecord[] | null = null;
+let kspcbCentresCache: Centre[] | null = null;
+let auditLogsCache: DataImportLog[] | null = null;
+
 export function isLiveBackendEnabled(): boolean {
-  return isBackendConfigured;
+  return isBackendConfigured || isSupabaseConfigured();
 }
 
 function getStorage(rememberMe = true): Storage {
@@ -192,6 +208,16 @@ function saveLocalList<T>(key: string, items: T[]): void {
   window.dispatchEvent(new Event(DATA_CHANGE_EVENT));
 }
 
+async function fetchJsonAsset<T>(assetPath: string, fallback: T): Promise<T> {
+  try {
+    const res = await fetch(assetPath);
+    if (!res.ok) return fallback;
+    return (await res.json()) as T;
+  } catch {
+    return fallback;
+  }
+}
+
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const token = getToken();
   const headers = new Headers(init?.headers);
@@ -218,52 +244,201 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
+// ---------- OFFICIAL BENGALURU DATA LOADERS (GBA 2025 + CPCB + KSPCB) ----------
+
+async function loadBaseGbaWards(): Promise<Ward[]> {
+  if (gbaWardsCache) return gbaWardsCache;
+
+  const sb = getSupabaseClient();
+  if (sb) {
+    const { data, error } = await sb
+      .from("wards")
+      .select("*")
+      .order("ward_number", { ascending: true });
+    if (!error && data && data.length > 0) {
+      gbaWardsCache = data.map((row: Record<string, unknown>) => ({
+        id: Number(row.id),
+        wardNumber: Number(row.ward_number),
+        name: String(row.ward_name),
+        corporation: String(row.corporation),
+        zone: row.zone ? String(row.zone) : undefined,
+        division: row.division ? String(row.division) : undefined,
+        subdivision: row.subdivision ? String(row.subdivision) : undefined,
+        assemblyConstituency: row.assembly_constituency
+          ? String(row.assembly_constituency)
+          : undefined,
+        population: row.population != null ? Number(row.population) : null,
+        area: [row.zone, row.division, row.subdivision].filter(Boolean).join(" · "),
+        centroidLat: Number(row.centroid_latitude),
+        centroidLng: Number(row.centroid_longitude),
+        boundaryGeojson: (row.boundary_geojson as Ward["boundaryGeojson"]) ?? null,
+        source: String(row.source || "GBA 2025"),
+        sourceUrl: row.source_url ? String(row.source_url) : undefined,
+        lastUpdated: row.last_updated ? String(row.last_updated) : undefined,
+        bins: 0,
+        fill: 0,
+        centres: 0,
+        recyclersCount: 0,
+      }));
+      return gbaWardsCache;
+    }
+  }
+
+  const staticWards = await fetchJsonAsset<Ward[]>("/data/gba-wards-2025.json", []);
+  gbaWardsCache = staticWards;
+  return staticWards;
+}
+
+async function loadBaseRecyclers(): Promise<RecyclerRecord[]> {
+  if (cpcbRecyclersCache) return cpcbRecyclersCache;
+
+  const sb = getSupabaseClient();
+  if (sb) {
+    const { data, error } = await sb.from("recyclers").select("*").order("recycler_name");
+    if (!error && data && data.length > 0) {
+      cpcbRecyclersCache = data.map((r: Record<string, unknown>) => ({
+        id: String(r.id),
+        recyclerName: String(r.recycler_name),
+        registeredAddress: String(r.registered_address),
+        district: r.district ? String(r.district) : null,
+        state: String(r.state || "KARNATAKA"),
+        latitude: r.latitude != null ? Number(r.latitude) : null,
+        longitude: r.longitude != null ? Number(r.longitude) : null,
+        wardId: r.ward_id != null ? Number(r.ward_id) : null,
+        authorizationNumber: r.authorization_number ? String(r.authorization_number) : null,
+        installedCapacityMta:
+          r.installed_capacity_mta != null ? Number(r.installed_capacity_mta) : null,
+        contactNumber: r.contact_number ? String(r.contact_number) : null,
+        email: r.email ? String(r.email) : null,
+        registrationStatus: String(r.registration_status || "Approved by CPCB Authority"),
+        authorizationSource: String(r.authorization_source || "CPCB EPR E-Waste Portal"),
+        coordinateSource: String(r.coordinate_source || "unverified_no_coordinates"),
+        sourceUrl: String(r.source_url || "https://www.eprewaste.cpcb.gov.in/"),
+        lastVerified: r.last_verified ? String(r.last_verified) : null,
+        dedupHash: String(r.dedup_hash || ""),
+      }));
+      return cpcbRecyclersCache;
+    }
+  }
+
+  const staticRecyclers = await fetchJsonAsset<RecyclerRecord[]>(
+    "/data/cpcb-recyclers-ka.json",
+    []
+  );
+  cpcbRecyclersCache = staticRecyclers;
+  return staticRecyclers;
+}
+
+async function loadBaseCentres(): Promise<Centre[]> {
+  if (kspcbCentresCache) return kspcbCentresCache;
+
+  const sb = getSupabaseClient();
+  if (sb) {
+    const { data, error } = await sb.from("collection_centres").select("*").order("centre_name");
+    if (!error && data && data.length > 0) {
+      kspcbCentresCache = data.map((c: Record<string, unknown>) => ({
+        id: String(c.id),
+        name: String(c.centre_name),
+        address: String(c.address),
+        lat: c.latitude != null ? Number(c.latitude) : null,
+        lng: c.longitude != null ? Number(c.longitude) : null,
+        district: c.district ? String(c.district) : null,
+        corporation: c.corporation ? String(c.corporation) : null,
+        wardId: c.ward_id != null ? Number(c.ward_id) : null,
+        contactNumber: c.contact_number ? String(c.contact_number) : null,
+        type: String(c.centre_type || "E-Waste Collection Centre"),
+        verified:
+          c.verification_status === "verified_government" ||
+          c.verification_status === "verified_cpcb",
+        verificationStatus:
+          (c.verification_status as Centre["verificationStatus"]) || "pending_verification",
+        facilityRole:
+          c.verification_status === "unverified_listing"
+            ? "unverified_business"
+            : "collection_centre",
+        coordinateSource: c.coordinate_source ? String(c.coordinate_source) : undefined,
+        source: c.source ? String(c.source) : undefined,
+        sourceUrl: c.source_url ? String(c.source_url) : undefined,
+        lastVerified: c.last_verified ? String(c.last_verified) : null,
+        dedupHash: c.dedup_hash ? String(c.dedup_hash) : undefined,
+      }));
+      return kspcbCentresCache;
+    }
+  }
+
+  const staticCentres = await fetchJsonAsset<Centre[]>("/data/kspcb-collection-centres.json", []);
+  kspcbCentresCache = staticCentres;
+  return staticCentres;
+}
+
 // ---------- WARDS ----------
 
 export async function fetchWards(): Promise<Ward[]> {
-  if (!isBackendConfigured) {
-    const storedWards = loadLocalList<Ward>(WARDS_STORAGE_KEY);
-    const currentBins = loadLocalList<EwasteBin>(BINS_STORAGE_KEY);
-    const currentCentres = loadLocalList<Centre>(CENTRES_STORAGE_KEY);
-    return storedWards.map((w) => {
-      const wardBins = currentBins.filter(
-        (b) => b.wardName.trim().toLowerCase() === w.name.trim().toLowerCase()
-      );
-      const wardCentres = currentCentres.filter(
-        (c) => c.address.toLowerCase().includes(w.name.trim().toLowerCase())
-      );
-      const avgFill =
-        wardBins.length > 0
-          ? Math.round(wardBins.reduce((acc, b) => acc + b.fill, 0) / wardBins.length)
-          : 0;
-      return {
-        ...w,
-        bins: wardBins.length,
-        centres: wardCentres.length,
-        fill: avgFill,
-      };
-    });
+  if (isBackendConfigured) {
+    return apiFetch<Ward[]>("/wards");
   }
-  return apiFetch<Ward[]>("/wards");
+
+  const [baseWards, currentBins, currentCentres, currentRecyclers] = await Promise.all([
+    loadBaseGbaWards(),
+    fetchBins(),
+    fetchCentres(),
+    fetchRecyclers(),
+  ]);
+
+  const customWards = loadLocalList<Ward>(WARDS_CUSTOM_KEY);
+  const allWards = [...baseWards, ...customWards];
+
+  return allWards.map((w) => {
+    const wardBins = currentBins.filter(
+      (b) => b.wardName.trim().toLowerCase() === w.name.trim().toLowerCase()
+    );
+    const wardCentres = currentCentres.filter(
+      (c) =>
+        (c.wardId != null && c.wardId === w.id) ||
+        (c.wardName && c.wardName.trim().toLowerCase() === w.name.trim().toLowerCase()) ||
+        c.address.toLowerCase().includes(w.name.trim().toLowerCase())
+    );
+    const wardRecyclers = currentRecyclers.filter(
+      (r) =>
+        (r.wardId != null && r.wardId === w.id) ||
+        (r.wardName && r.wardName.trim().toLowerCase() === w.name.trim().toLowerCase())
+    );
+    const avgFill =
+      wardBins.length > 0
+        ? Math.round(wardBins.reduce((acc, b) => acc + b.fill, 0) / wardBins.length)
+        : 0;
+    return {
+      ...w,
+      bins: wardBins.length,
+      centres: wardCentres.length,
+      recyclersCount: wardRecyclers.length,
+      fill: avgFill,
+    };
+  });
 }
 
 export async function createWard(input: {
   name: string;
   corporation: string;
   area: string;
+  wardNumber?: number;
 }): Promise<Ward[]> {
   if (!isBackendConfigured) {
-    const existing = loadLocalList<Ward>(WARDS_STORAGE_KEY);
+    const existing = loadLocalList<Ward>(WARDS_CUSTOM_KEY);
     const created: Ward = {
       id: Date.now(),
+      wardNumber: input.wardNumber,
       name: input.name.trim(),
       corporation: input.corporation.trim(),
       area: input.area.trim(),
+      source: "Administrator Manual Entry",
+      lastUpdated: new Date().toISOString(),
       bins: 0,
       fill: 0,
       centres: 0,
+      recyclersCount: 0,
     };
-    saveLocalList(WARDS_STORAGE_KEY, [...existing, created]);
+    saveLocalList(WARDS_CUSTOM_KEY, [...existing, created]);
     return fetchWards();
   }
   await apiFetch<Ward>("/admin/wards", {
@@ -276,28 +451,257 @@ export async function createWard(input: {
 
 export async function deleteWard(id: number): Promise<Ward[]> {
   if (!isBackendConfigured) {
-    const next = loadLocalList<Ward>(WARDS_STORAGE_KEY).filter((w) => w.id !== id);
-    saveLocalList(WARDS_STORAGE_KEY, next);
+    const next = loadLocalList<Ward>(WARDS_CUSTOM_KEY).filter((w) => w.id !== id);
+    saveLocalList(WARDS_CUSTOM_KEY, next);
     return fetchWards();
   }
   await apiFetch<void>(`/admin/wards/${id}`, { method: "DELETE" });
   return fetchWards();
 }
 
-// ---------- COLLECTION CENTRES ----------
+// ---------- COLLECTION CENTRES & RECYCLERS ----------
 
 export async function fetchCentres(): Promise<Centre[]> {
-  if (!isBackendConfigured) return loadLocalList<Centre>(CENTRES_STORAGE_KEY);
-  return apiFetch<Centre[]>("/centres");
+  if (isBackendConfigured) return apiFetch<Centre[]>("/centres");
+
+  const [baseCentres, localCentres] = await Promise.all([
+    loadBaseCentres(),
+    Promise.resolve(loadLocalList<Centre>(CENTRES_STORAGE_KEY)),
+  ]);
+
+  const map = new Map<string, Centre>();
+  for (const c of baseCentres) {
+    map.set(c.dedupHash || String(c.id), c);
+  }
+  for (const c of localCentres) {
+    map.set(c.dedupHash || String(c.id), c);
+  }
+  return Array.from(map.values());
+}
+
+export async function fetchRecyclers(): Promise<RecyclerRecord[]> {
+  if (isBackendConfigured) {
+    try {
+      return await apiFetch<RecyclerRecord[]>("/recyclers");
+    } catch {
+      return loadBaseRecyclers();
+    }
+  }
+  const [baseRecyclers, localRecyclers] = await Promise.all([
+    loadBaseRecyclers(),
+    Promise.resolve(loadLocalList<RecyclerRecord>(RECYCLERS_STORAGE_KEY)),
+  ]);
+  const map = new Map<string, RecyclerRecord>();
+  for (const r of baseRecyclers) {
+    map.set(r.dedupHash || String(r.id), r);
+  }
+  for (const r of localRecyclers) {
+    map.set(r.dedupHash || String(r.id), r);
+  }
+  return Array.from(map.values());
+}
+
+export async function fetchDwccs(): Promise<DwccCentre[]> {
+  const sb = getSupabaseClient();
+  if (sb) {
+    const { data, error } = await sb.from("dwcc_centres").select("*").order("name");
+    if (!error && data && data.length > 0) {
+      return data.map((d: Record<string, unknown>) => ({
+        id: String(d.id),
+        dwccCode: String(d.dwcc_code || d.id),
+        name: String(d.name),
+        address: String(d.address || ""),
+        locality: d.locality ? String(d.locality) : null,
+        pincode: d.pincode ? String(d.pincode) : null,
+        lat: d.latitude != null ? Number(d.latitude) : null,
+        lng: d.longitude != null ? Number(d.longitude) : null,
+        wardId: d.ward_id != null ? Number(d.ward_id) : null,
+        wardNumber: d.ward_number != null ? Number(d.ward_number) : null,
+        wardName: d.ward_name ? String(d.ward_name) : null,
+        corporation: d.corporation ? String(d.corporation) : null,
+        constituency: d.constituency ? String(d.constituency) : null,
+        acceptsEwaste: Boolean(d.accepts_ewaste),
+        ewasteRoutingNote: d.ewaste_routing_note ? String(d.ewaste_routing_note) : null,
+        operationalStatus: (d.operational_status as DwccCentre["operationalStatus"]) || "operational",
+        verificationStatus: (d.verification_status as DwccCentre["verificationStatus"]) || "VERIFIED",
+        operatorName: d.operator_name ? String(d.operator_name) : null,
+        contactNumber: d.contact_number ? String(d.contact_number) : null,
+        dataSource: String(d.data_source || "BBMP DWCC Directory"),
+        sourceUrl: d.source_url ? String(d.source_url) : null,
+        lastVerified: d.last_verified ? String(d.last_verified) : null,
+        confidence: (d.confidence as DwccCentre["confidence"]) || "high",
+        notes: d.notes ? String(d.notes) : null,
+        dedupHash: String(d.dedup_hash || d.id),
+      }));
+    }
+  }
+  return fetchJsonAsset<DwccCentre[]>("/data/dwcc-centres.json", []);
+}
+
+export async function fetchLocationSources(): Promise<LocationSource[]> {
+  const sb = getSupabaseClient();
+  if (sb) {
+    const { data, error } = await sb.from("location_sources").select("*").order("source_name");
+    if (!error && data && data.length > 0) {
+      return data.map((s: Record<string, unknown>) => ({
+        id: String(s.id),
+        sourceKey: String(s.source_key),
+        sourceName: String(s.source_name),
+        publisher: String(s.publisher),
+        sourceType: String(s.source_type),
+        sourceUrl: String(s.source_url),
+        accessStatus: s.access_status as LocationSource["accessStatus"],
+        recordsCount: Number(s.records_count || 0),
+        verificationNotes: String(s.verification_notes || ""),
+        lastCheckedAt: String(s.last_checked_at || new Date().toISOString()),
+      }));
+    }
+  }
+  return fetchJsonAsset<LocationSource[]>("/data/location-sources.json", []);
+}
+
+export async function fetchProposedPoints(): Promise<ProposedCollectionPoint[]> {
+  const sb = getSupabaseClient();
+  if (sb) {
+    const { data, error } = await sb.from("proposed_collection_points").select("*").order("created_at", { ascending: false });
+    if (!error && data && data.length > 0) {
+      return data.map((p: Record<string, unknown>) => ({
+        id: String(p.id),
+        proposalCode: String(p.proposal_code),
+        pointName: String(p.point_name),
+        proposedAddress: String(p.proposed_address),
+        locality: p.locality ? String(p.locality) : null,
+        pincode: p.pincode ? String(p.pincode) : null,
+        lat: p.latitude != null ? Number(p.latitude) : null,
+        lng: p.longitude != null ? Number(p.longitude) : null,
+        wardId: p.ward_id != null ? Number(p.ward_id) : null,
+        wardNumber: p.ward_number != null ? Number(p.ward_number) : null,
+        wardName: p.ward_name ? String(p.ward_name) : null,
+        corporation: p.corporation ? String(p.corporation) : null,
+        category: String(p.category || "Transit Hub"),
+        rationale: String(p.rationale || ""),
+        status: p.status as ProposedCollectionPoint["status"],
+        dataSource: String(p.data_source || "Civic GIS Proposal"),
+        sourceUrl: p.source_url ? String(p.source_url) : null,
+        proposedBy: p.proposed_by ? String(p.proposed_by) : null,
+        createdAt: String(p.created_at || new Date().toISOString()),
+      }));
+    }
+  }
+  return fetchJsonAsset<ProposedCollectionPoint[]>("/data/proposed-collection-points.json", []);
+}
+
+export async function fetchImportLogs(): Promise<DataImportLog[]> {
+  if (!auditLogsCache) {
+    const sb = getSupabaseClient();
+    if (sb) {
+      const { data } = await sb
+        .from("data_import_logs")
+        .select("*")
+        .order("import_date", { ascending: false });
+      if (data && data.length > 0) {
+        auditLogsCache = data.map((d: Record<string, unknown>) => ({
+          id: String(d.id),
+          datasetName: String(d.dataset_name),
+          sourceUrl: String(d.source_url || ""),
+          importDate: String(d.import_date),
+          recordsImported: Number(d.records_imported || 0),
+          recordsUpdated: Number(d.records_updated || 0),
+          recordsRejected: Number(d.records_rejected || 0),
+          recordsDuplicate: Number(d.records_duplicate || 0),
+          importStatus: d.import_status as DataImportLog["importStatus"],
+          errorDetails: d.error_details ? String(d.error_details) : null,
+        }));
+      }
+    }
+    if (!auditLogsCache) {
+      auditLogsCache = await fetchJsonAsset<DataImportLog[]>("/data/import-audit.json", []);
+    }
+  }
+  const localLogs = loadLocalList<DataImportLog>(IMPORT_LOGS_STORAGE_KEY);
+  return [...localLogs, ...auditLogsCache].sort(
+    (a, b) => new Date(b.importDate).getTime() - new Date(a.importDate).getTime()
+  );
+}
+
+export async function importGisDataset(params: {
+  fileName: string;
+  rawContent: string;
+  targetKind: "collection_centres" | "recyclers" | "unverified_businesses";
+  sourceLabel: string;
+  sourceUrl: string;
+}) {
+  const [gbaWards, existingCentres, existingRecyclers] = await Promise.all([
+    loadBaseGbaWards(),
+    fetchCentres(),
+    fetchRecyclers(),
+  ]);
+
+  const result = runFacilityIngestion({
+    ...params,
+    gbaWards,
+    existingCentres,
+    existingRecyclers,
+  });
+
+  if (params.targetKind === "recyclers") {
+    saveLocalList(RECYCLERS_STORAGE_KEY, result.nextRecyclers);
+  } else {
+    saveLocalList(CENTRES_STORAGE_KEY, result.nextCentres);
+  }
+
+  const prevLogs = loadLocalList<DataImportLog>(IMPORT_LOGS_STORAGE_KEY);
+  saveLocalList(IMPORT_LOGS_STORAGE_KEY, [result.logEntry, ...prevLogs]);
+
+  // Also sync to Supabase if configured with write access
+  const sb = getSupabaseClient();
+  if (sb) {
+    try {
+      await sb.from("data_import_logs").insert({
+        dataset_name: result.logEntry.datasetName,
+        source_url: result.logEntry.sourceUrl,
+        import_date: result.logEntry.importDate,
+        records_imported: result.logEntry.recordsImported,
+        records_updated: result.logEntry.recordsUpdated,
+        records_rejected: result.logEntry.recordsRejected,
+        records_duplicate: result.logEntry.recordsDuplicate,
+        import_status: result.logEntry.importStatus,
+        error_details: result.logEntry.errorDetails,
+      });
+    } catch {
+      // RLS may block browser anon writes; local session remains updated cleanly
+    }
+  }
+
+  return result;
 }
 
 export async function createCentre(payload: Omit<Centre, "id">): Promise<Centre[]> {
   if (!isBackendConfigured) {
+    const gbaWards = await loadBaseGbaWards();
+    const matchedWard =
+      payload.lat != null && payload.lng != null
+        ? matchPointToGbaWard(payload.lat, payload.lng, gbaWards)
+        : null;
     const list = loadLocalList<Centre>(CENTRES_STORAGE_KEY);
-    const created: Centre = { ...payload, id: Date.now() };
+    const verificationStatus = payload.verified
+      ? payload.verificationStatus || "verified_government"
+      : "unverified_listing";
+    const created: Centre = {
+      ...payload,
+      id: Date.now(),
+      wardId: matchedWard?.id ?? payload.wardId ?? null,
+      wardNumber: matchedWard?.wardNumber ?? null,
+      wardName: matchedWard?.name ?? null,
+      corporation: matchedWard?.corporation ?? payload.corporation ?? null,
+      verificationStatus,
+      facilityRole: payload.verified ? "collection_centre" : "unverified_business",
+      source: payload.source || "Admin Manual Entry",
+      lastVerified: payload.verified ? new Date().toISOString() : null,
+    };
     const next = [created, ...list];
     saveLocalList(CENTRES_STORAGE_KEY, next);
-    return next;
+    return fetchCentres();
   }
   await apiFetch<Centre>("/admin/centres", {
     method: "POST",
@@ -307,11 +711,24 @@ export async function createCentre(payload: Omit<Centre, "id">): Promise<Centre[
   return fetchCentres();
 }
 
-export async function toggleCentreVerified(id: number): Promise<Centre[]> {
+export async function toggleCentreVerified(id: number | string): Promise<Centre[]> {
   if (!isBackendConfigured) {
-    const list = loadLocalList<Centre>(CENTRES_STORAGE_KEY).map((c) =>
-      c.id === id ? { ...c, verified: !c.verified } : c
-    );
+    const all = await fetchCentres();
+    const list = all.map((c) => {
+      if (String(c.id) !== String(id)) return c;
+      const nextVerified = !c.verified;
+      return {
+        ...c,
+        verified: nextVerified,
+        verificationStatus: (nextVerified
+          ? "verified_government"
+          : "unverified_listing") as Centre["verificationStatus"],
+        facilityRole: (nextVerified
+          ? "collection_centre"
+          : "unverified_business") as Centre["facilityRole"],
+        lastVerified: nextVerified ? new Date().toISOString() : null,
+      };
+    });
     saveLocalList(CENTRES_STORAGE_KEY, list);
     return list;
   }
@@ -319,11 +736,13 @@ export async function toggleCentreVerified(id: number): Promise<Centre[]> {
   return fetchCentres();
 }
 
-export async function deleteCentre(id: number): Promise<Centre[]> {
+export async function deleteCentre(id: number | string): Promise<Centre[]> {
   if (!isBackendConfigured) {
-    const list = loadLocalList<Centre>(CENTRES_STORAGE_KEY).filter((c) => c.id !== id);
+    const list = loadLocalList<Centre>(CENTRES_STORAGE_KEY).filter(
+      (c) => String(c.id) !== String(id)
+    );
     saveLocalList(CENTRES_STORAGE_KEY, list);
-    return list;
+    return fetchCentres();
   }
   await apiFetch<void>(`/admin/centres/${id}`, { method: "DELETE" });
   return fetchCentres();
@@ -419,14 +838,19 @@ export async function deleteBin(id: number): Promise<EwasteBin[]> {
 
 export async function fetchStats(): Promise<Stats> {
   if (!isBackendConfigured) {
-    const currentWards = loadLocalList<Ward>(WARDS_STORAGE_KEY);
-    const currentBins = loadLocalList<EwasteBin>(BINS_STORAGE_KEY);
-    const currentCentres = loadLocalList<Centre>(CENTRES_STORAGE_KEY);
+    const [currentWards, currentBins, currentCentres, currentRecyclers] = await Promise.all([
+      loadBaseGbaWards(),
+      fetchBins(),
+      fetchCentres(),
+      fetchRecyclers(),
+    ]);
+    const customWards = loadLocalList<Ward>(WARDS_CUSTOM_KEY);
     const currentPickups = loadLocalList<PickupBooking>(PICKUPS_STORAGE_KEY);
     return {
-      wards: currentWards.length,
+      wards: currentWards.length + customWards.length,
       bins: currentBins.length,
       centres: currentCentres.length,
+      recyclers: currentRecyclers.length,
       completedPickups: currentPickups.filter((p) => p.status === "completed").length,
     };
   }
@@ -566,52 +990,201 @@ export type PickupPayload = {
   residentName: string;
   phone: string;
   address: string;
+  lat?: number | null;
+  lng?: number | null;
+  wardId?: number | null;
   wardName: string;
+  corporation?: string | null;
   wasteCategory: string;
   preferredDate: string;
+  preferredTimeSlot?: string;
   notes: string;
 };
 
 export async function fetchPickups(): Promise<PickupBooking[]> {
-  if (!isBackendConfigured) return loadLocalList<PickupBooking>(PICKUPS_STORAGE_KEY);
-  return apiFetch<PickupBooking[]>("/admin/pickups");
+  if (isBackendConfigured) {
+    return apiFetch<PickupBooking[]>("/admin/pickups");
+  }
+
+  const localPickups = loadLocalList<PickupBooking>(PICKUPS_STORAGE_KEY);
+  const sb = getSupabaseClient();
+  if (sb) {
+    try {
+      const { data: sessionData } = await sb.auth.getSession();
+      if (sessionData.session) {
+        const { data, error } = await sb
+          .from("pickup_requests")
+          .select("*")
+          .order("created_at", { ascending: false });
+        if (!error && data && data.length > 0) {
+          const remoteRows: PickupBooking[] = data.map((row: Record<string, unknown>) => ({
+            id: String(row.id),
+            userId: row.user_id ? String(row.user_id) : null,
+            residentName: String(row.resident_name || ""),
+            phone: String(row.phone || ""),
+            address: String(row.address || ""),
+            lat: row.latitude != null ? Number(row.latitude) : null,
+            lng: row.longitude != null ? Number(row.longitude) : null,
+            wardId: row.ward_id != null ? Number(row.ward_id) : null,
+            wardName: String(row.ward_name || ""),
+            corporation: row.corporation ? String(row.corporation) : null,
+            wasteCategory: String(row.waste_category || "Small electronics"),
+            preferredDate: String(row.preferred_date || ""),
+            preferredTimeSlot: row.preferred_time_slot ? String(row.preferred_time_slot) : undefined,
+            notes: row.notes ? String(row.notes) : "",
+            userEmail: row.user_email ? String(row.user_email) : undefined,
+            status: (row.status as PickupStatus) || "pending",
+            createdAt: String(row.created_at || new Date().toISOString()),
+          }));
+          const seen = new Set(remoteRows.map((r) => String(r.id)));
+          return [
+            ...remoteRows,
+            ...localPickups.filter((l) => !seen.has(String(l.id))),
+          ];
+        }
+      }
+    } catch {
+      // Fall back cleanly to local storage when unauthenticated or offline
+    }
+  }
+  return localPickups;
 }
 
 export async function submitPickupRequest(payload: PickupPayload): Promise<string> {
   const currentUser = getStoredUser();
+
+  let validatedLat: number | null = payload.lat ?? null;
+  let validatedLng: number | null = payload.lng ?? null;
+  let resolvedWardId: number | null = payload.wardId ?? null;
+  let resolvedWardName = payload.wardName.trim();
+  let resolvedCorporation: string | null = payload.corporation ?? null;
+
+  if (validatedLat != null || validatedLng != null) {
+    if (
+      validatedLat == null ||
+      validatedLng == null ||
+      !Number.isFinite(validatedLat) ||
+      !Number.isFinite(validatedLng) ||
+      validatedLat < -90 ||
+      validatedLat > 90 ||
+      validatedLng < -180 ||
+      validatedLng > 180 ||
+      (validatedLat === 0 && validatedLng === 0)
+    ) {
+      throw new Error("Invalid pickup coordinates provided.");
+    }
+    validatedLat = Number(validatedLat.toFixed(6));
+    validatedLng = Number(validatedLng.toFixed(6));
+
+    const gbaWards = await loadBaseGbaWards();
+    const matched = matchPointToGbaWard(validatedLat, validatedLng, gbaWards);
+    if (matched) {
+      resolvedWardId = matched.id;
+      resolvedWardName = matched.name;
+      resolvedCorporation = matched.corporation;
+    }
+  }
+
   if (!isBackendConfigured) {
     const existing = loadLocalList<PickupBooking>(PICKUPS_STORAGE_KEY);
     const created: PickupBooking = {
       id: Date.now(),
-      ...payload,
+      userId: currentUser ? String(currentUser.id) : null,
+      residentName: payload.residentName.trim(),
+      phone: payload.phone.trim(),
+      address: payload.address.trim(),
+      lat: validatedLat,
+      lng: validatedLng,
+      wardId: resolvedWardId,
+      wardName: resolvedWardName || "Outside GBA 2025 Boundary",
+      corporation: resolvedCorporation,
+      wasteCategory: payload.wasteCategory,
+      preferredDate: payload.preferredDate,
+      preferredTimeSlot: payload.preferredTimeSlot,
+      notes: payload.notes.trim(),
       userEmail: currentUser?.email,
       status: "pending",
       createdAt: new Date().toISOString(),
     };
+
+    const sb = getSupabaseClient();
+    if (sb) {
+      try {
+        const { data: sessionData } = await sb.auth.getSession();
+        if (sessionData.session?.user) {
+          const { data: inserted, error } = await sb
+            .from("pickup_requests")
+            .insert({
+              user_id: sessionData.session.user.id,
+              user_email: currentUser?.email || sessionData.session.user.email,
+              resident_name: created.residentName,
+              phone: created.phone,
+              address: created.address,
+              latitude: created.lat,
+              longitude: created.lng,
+              ward_id: created.wardId,
+              ward_name: created.wardName,
+              corporation: created.corporation,
+              waste_category: created.wasteCategory,
+              preferred_date: created.preferredDate || null,
+              preferred_time_slot: created.preferredTimeSlot || null,
+              notes: created.notes,
+              status: "pending",
+            })
+            .select("id")
+            .single();
+          if (!error && inserted?.id) {
+            created.id = String(inserted.id);
+          }
+        }
+      } catch {
+        // Persist locally when Supabase auth session is unavailable
+      }
+    }
+
     saveLocalList(PICKUPS_STORAGE_KEY, [created, ...existing]);
     incrementAccountActivity(currentUser?.email, 0, 1);
-    return "Pickup request saved. Track your booking status on your dashboard.";
+    return "Pickup request confirmed and saved. Track your booking status on your dashboard.";
   }
 
   const res = await apiFetch<{ message?: string }>("/pickups", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...payload, userEmail: currentUser?.email }),
+    body: JSON.stringify({
+      ...payload,
+      lat: validatedLat,
+      lng: validatedLng,
+      wardId: resolvedWardId,
+      wardName: resolvedWardName,
+      corporation: resolvedCorporation,
+      userEmail: currentUser?.email,
+    }),
   });
   return res.message || "Pickup request submitted. The collection team will contact you.";
 }
 
 export async function updatePickupStatus(
-  pickupId: number,
+  pickupId: number | string,
   status: PickupStatus
 ): Promise<PickupBooking[]> {
   if (!isBackendConfigured) {
     const pickups = loadLocalList<PickupBooking>(PICKUPS_STORAGE_KEY);
-    const target = pickups.find((p) => p.id === pickupId);
+    const target = pickups.find((p) => String(p.id) === String(pickupId));
     const wasCompleted = target?.status === "completed";
 
-    const next = pickups.map((p) => (p.id === pickupId ? { ...p, status } : p));
+    const next = pickups.map((p) =>
+      String(p.id) === String(pickupId) ? { ...p, status } : p
+    );
     saveLocalList(PICKUPS_STORAGE_KEY, next);
+
+    const sb = getSupabaseClient();
+    if (sb && typeof pickupId === "string" && pickupId.includes("-")) {
+      try {
+        await sb.from("pickup_requests").update({ status }).eq("id", pickupId);
+      } catch {
+        // Local update preserved cleanly
+      }
+    }
 
     if (status === "completed" && !wasCompleted) {
       awardPointsToEmail(target?.userEmail, 100);
@@ -644,7 +1217,7 @@ export async function setupFirstAdmin(
   fullName: string,
   email: string,
   password: string,
-  wardName = "Bengaluru Central"
+  wardName = "Bengaluru Central City Corporation"
 ): Promise<AuthResponse> {
   const normalizedEmail = email.trim().toLowerCase();
   if (!isBackendConfigured) {

@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { ArrowRight, BarChart3, Leaf } from "lucide-react";
+import { ArrowRight, BarChart3 } from "lucide-react";
 import { DATA_CHANGE_EVENT, fetchStats, fetchWards, type Stats } from "@/lib/api";
 import type { Ward } from "@/lib/data";
 import EcoWardLogo from "@/components/EcoWardLogo";
@@ -23,6 +23,7 @@ export default function HomePage() {
     wards: 0,
     bins: 0,
     centres: 0,
+    recyclers: 0,
     completedPickups: 0,
   });
   const [wards, setWards] = useState<Ward[]>([]);
@@ -141,7 +142,7 @@ export default function HomePage() {
         <div className="container hero-grid">
           <div ref={heroCopyRef} className="hero-copy-col">
             <span className="eyebrow">
-              <Leaf size={14} /> Bengaluru Circular Electronics Network
+              <EcoWardLogo size={16} variant="standalone" /> E-Waste Finder · Find. Recycle. Make a Difference.
             </span>
 
             <MotionTextReveal
@@ -154,8 +155,8 @@ export default function HomePage() {
             />
 
             <p>
-              Locate responsible e-waste drop-off bins, report live capacity levels, and schedule
-              zero-landfill doorstep pickups across Bengaluru in real time.
+              Discover nearby e-waste recycling centres, report electronic waste, schedule pickups,
+              and contribute to a cleaner Bengaluru.
             </p>
 
             <div className="hero-actions">
@@ -237,9 +238,9 @@ export default function HomePage() {
         <div className="stats">
           {(
             [
-              ["Registered wards", stats.wards, "/wards", "stat-accent-emerald"],
+              ["Official GBA wards", stats.wards, "/wards", "stat-accent-emerald"],
+              ["CPCB recyclers", stats.recyclers, "/explore?layer=recyclers", "stat-accent-sky"],
               ["E-waste bins", stats.bins, "/explore", "stat-accent-teal"],
-              ["Collection centres", stats.centres, "/explore", "stat-accent-sky"],
               ["Completed pickups", stats.completedPickups, "/pickup", "stat-accent-amber"],
             ] as const
           ).map(([label, value, href, accentClass], index) => (
@@ -322,12 +323,13 @@ export default function HomePage() {
                   >
                     <InteractiveTiltCard className="card card-interactive" style={{ height: "100%" }}>
                       <div className="small" style={{ color: "#6ee7b7", fontWeight: 700 }}>
-                        {w.corporation} · Ward #{w.id}
+                        {w.corporation} · GBA Ward #{w.wardNumber ?? w.id}
                       </div>
                       <h3 style={{ marginTop: 8 }}>{w.name}</h3>
                       <p>
-                        {w.bins} {w.bins === 1 ? "bin" : "bins"} · {w.centres}{" "}
-                        {w.centres === 1 ? "centre" : "centres"}
+                        {w.recyclersCount ?? 0} CPCB recyclers · {w.centres}{" "}
+                        {w.centres === 1 ? "centre" : "centres"} · {w.bins}{" "}
+                        {w.bins === 1 ? "bin" : "bins"}
                       </p>
                       <div className="progress">
                         <span

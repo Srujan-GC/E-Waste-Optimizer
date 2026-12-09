@@ -1,6 +1,8 @@
-# EcoWard Bengaluru – E-Waste Optimizer
+# E-Waste Finder — Bengaluru
 
-A Next.js starter application for a Bengaluru e-waste drop-off and pickup platform.
+**Find. Recycle. Make a Difference.**
+
+Discover nearby e-waste recycling centres, report electronic waste, schedule pickups, and contribute to a cleaner Bengaluru.
 
 ## Included
 - Responsive landing page and navigation
@@ -21,7 +23,7 @@ This project deliberately labels its ward, bin, collection-centre, rewards and d
 
 ## Run locally
 1. Extract the zip.
-2. Open the extracted `e-waste-optimizer` folder in VS Code.
+2. Open the extracted `e-waste-finder` folder in VS Code.
 3. In terminal run:
    ```bash
    npm install

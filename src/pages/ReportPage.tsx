@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Reveal } from "@/components/ScrollReveal";
 import { MagneticButton } from "@/components/MotionPrimitives";
+import SmartBinExperience from "@/components/SmartBinExperience";
 import { DATA_CHANGE_EVENT, fetchBins, fetchWards, getStoredUser, submitBinReport } from "@/lib/api";
 import type { EwasteBin, Ward } from "@/lib/data";
 import { showToast } from "@/lib/toast";
@@ -158,21 +159,23 @@ export default function ReportPage() {
         : "Low — space available";
 
   return (
-    <div className="container">
+    <div className="container" style={{ paddingBottom: 64 }}>
       <div className="pagehead">
         <span className="eyebrow">Community Reporting</span>
         <h1>Report an e-waste bin</h1>
-        <p className="muted">
+        <p className="muted" style={{ margin: 0 }}>
           Select a mapped bin or enter a landmark, slide to tell us how full it is, and help keep
           collection routes accurate.
         </p>
       </div>
-      <Reveal>
-        <form className="form-card" onSubmit={submit}>
-          <div className="notice" style={{ marginBottom: 18 }}>
-            Please do not upload faces, vehicle plates or other personal information. Never approach
-            unsafe or overflowing waste.
-          </div>
+
+      <div className="report-layout">
+        <Reveal className="report-form-col">
+          <form className="form-card" onSubmit={submit}>
+            <div className="notice" style={{ marginBottom: 18 }}>
+              Please do not upload faces, vehicle plates or other personal information. Never approach
+              unsafe or overflowing waste.
+            </div>
 
         <div className="form-group">
           <label htmlFor="report-bin-select">Select bin from map (optional)</label>
@@ -353,8 +356,13 @@ export default function ReportPage() {
             </Link>
           </div>
         )}
-        </form>
-      </Reveal>
+          </form>
+        </Reveal>
+
+        <Reveal delayMs={70} className="report-bin-col">
+          <SmartBinExperience />
+        </Reveal>
+      </div>
     </div>
   );
 }

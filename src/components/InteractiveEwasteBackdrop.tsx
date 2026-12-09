@@ -158,7 +158,7 @@ const PLACEMENTS: PlacementSeed[] = [
 
 // Interactive UI zones that must NEVER be hijacked by background object dragging
 const BLOCKED_UI_SELECTOR =
-  "a, button, input, select, textarea, label, option, [role='button'], [role='tab'], [role='slider'], [contenteditable='true'], .leaflet-container, .recharts-wrapper, .nav-wrap, .mobile-drawer, .toast-host, .dash-control-deck, .form-card, .auth-card, .table, .card, .stat, .ward-card, .art-card, .brand-plate, .brand-swatch-card, .scrolly-stage-card, .scrolly-chapter, .bin-inspector, .ward-spotlight-panel, .hero-art-3d";
+  "a, button, input, select, textarea, label, option, [role='button'], [role='tab'], [role='slider'], [contenteditable='true'], .gm-style, .map-shell, .recharts-wrapper, .nav-wrap, .mobile-drawer, .toast-host, .dash-control-deck, .form-card, .auth-card, .table, .card, .stat, .ward-card, .art-card, .brand-plate, .brand-swatch-card, .scrolly-stage-card, .scrolly-chapter, .bin-inspector, .ward-spotlight-panel, .hero-art-3d";
 
 function isBlockedUiTarget(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;

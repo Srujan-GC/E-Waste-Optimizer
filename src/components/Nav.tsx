@@ -29,10 +29,13 @@ export default function Nav() {
   return (
     <div className={`nav-wrap ${scrolled ? "scrolled" : ""}`}>
       <header className="container nav">
-        <Link className="brand" to="/" onClick={() => setMenuOpen(false)}>
-          <EcoWardLogo size={34} variant="standalone" className="brandmark-svg" />
+        <Link className="brand" to="/" aria-label="E-Waste Finder home" onClick={() => setMenuOpen(false)}>
+          <EcoWardLogo size={32} variant="app-icon" className="brandmark-svg" />
           <span className="brand-wordmark-text">
-            E-WASTE <span className="brand-wordmark-accent">OPTIMIZER</span>
+            <span>E</span>
+            <span className="brand-wordmark-dash" aria-hidden="true" />
+            <span>WASTE</span>
+            <span className="brand-wordmark-accent">FINDER</span>
           </span>
         </Link>
         <nav className="navlinks" aria-label="Primary navigation">

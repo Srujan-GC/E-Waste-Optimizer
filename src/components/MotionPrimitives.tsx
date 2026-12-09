@@ -7,6 +7,7 @@ import {
 } from "react";
 import { motion, useReducedMotion, type HTMLMotionProps } from "framer-motion";
 import { Link, type LinkProps } from "react-router-dom";
+import EcoWardLogo from "@/components/EcoWardLogo";
 
 export const MOTION_EASE = [0.16, 1, 0.3, 1] as const;
 
@@ -215,11 +216,12 @@ export function InteractiveTiltCard({
   );
 }
 
-export function EcosystemLoader({ label = "Loading view…" }: { label?: string }) {
+export function EcosystemLoader({ label = "Loading E-Waste Finder…" }: { label?: string }) {
   return (
     <div className="eco-loader" role="status" aria-live="polite">
       <div className="eco-loader-ring" aria-hidden="true">
         <span />
+        <EcoWardLogo size={24} variant="standalone" />
       </div>
       <span className="small">{label}</span>
     </div>

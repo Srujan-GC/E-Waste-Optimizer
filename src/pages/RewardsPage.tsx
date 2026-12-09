@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { Award, Leaf, Medal, Trophy } from "lucide-react";
+import { Award, Cpu, Medal, Trophy } from "lucide-react";
 import { AnimatedNumber, Reveal } from "@/components/ScrollReveal";
 import { InteractiveTiltCard, MOTION_EASE } from "@/components/MotionPrimitives";
 import {
@@ -127,7 +127,7 @@ export default function RewardsPage() {
             </InteractiveTiltCard>
             <InteractiveTiltCard className="card card-interactive">
               <div className="feature-icon">
-                <Leaf />
+                <Cpu />
               </div>
               <h3>Help your ward</h3>
               <p>Build community participation and keep ward collection points well maintained.</p>

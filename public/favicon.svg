@@ -1,36 +1,36 @@
 <svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <linearGradient id="bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#071C14" />
-      <stop offset="55%" stop-color="#05130D" />
-      <stop offset="100%" stop-color="#0B291D" />
-    </linearGradient>
+    <radialGradient id="bg" cx="30%" cy="22%" r="82%">
+      <stop offset="0%" stop-color="#141916" />
+      <stop offset="52%" stop-color="#070908" />
+      <stop offset="100%" stop-color="#030404" />
+    </radialGradient>
     <linearGradient id="rim" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#34D399" stop-opacity="0.52" />
-      <stop offset="52%" stop-color="#22D3EE" stop-opacity="0.28" />
-      <stop offset="100%" stop-color="#10B981" stop-opacity="0.18" />
+      <stop offset="0%" stop-color="#E2E8F0" stop-opacity="0.32" />
+      <stop offset="50%" stop-color="#A3E635" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#94A3B8" stop-opacity="0.14" />
     </linearGradient>
-    <linearGradient id="topArc" x1="12" y1="12" x2="50" y2="36" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#6EE7B7" />
-      <stop offset="55%" stop-color="#10B981" />
-      <stop offset="100%" stop-color="#059669" />
+    <linearGradient id="silver" x1="12" y1="12" x2="50" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="55%" stop-color="#E2E8F0" />
+      <stop offset="100%" stop-color="#CBD5E1" />
     </linearGradient>
-    <linearGradient id="botArc" x1="14" y1="28" x2="52" y2="52" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#10B981" />
-      <stop offset="55%" stop-color="#06B6D4" />
-      <stop offset="100%" stop-color="#22D3EE" />
+    <linearGradient id="lime" x1="29" y1="32" x2="42" y2="32" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#84CC16" />
+      <stop offset="55%" stop-color="#A3E635" />
+      <stop offset="100%" stop-color="#D9F99D" />
     </linearGradient>
-    <linearGradient id="core" x1="23" y1="23" x2="41" y2="41" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#A7F3D0" />
-      <stop offset="50%" stop-color="#34D399" />
-      <stop offset="100%" stop-color="#22D3EE" />
-    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#A3E635" stop-opacity="0.26" />
+      <stop offset="100%" stop-color="#A3E635" stop-opacity="0" />
+    </radialGradient>
   </defs>
-  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#bg)" stroke="url(#rim)" stroke-width="1.8" />
-  <path d="M49.2 21.8C45.6 15.8 39.2 12 31.8 12C20.9 12 12 20.9 12 31.8C12 33.4 12.2 34.8 12.5 35.8H22.2" stroke="url(#topArc)" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round" />
-  <path d="M14.8 42.2C18.4 48.2 24.8 52 32.2 52C43.1 52 52 43.1 52 32.2C52 30.6 51.8 29.2 51.5 28.2H41.8" stroke="url(#botArc)" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round" />
-  <circle cx="49.2" cy="21.8" r="2.1" fill="#22D3EE" />
-  <circle cx="14.8" cy="42.2" r="2.1" fill="#34D399" />
-  <path d="M32 23.2L40.8 32L32 40.8L23.2 32Z" fill="url(#core)" />
-  <circle cx="32" cy="32" r="2.5" fill="#061A12" />
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bg)" stroke="url(#rim)" stroke-width="1.6" />
+  <circle cx="35.5" cy="32" r="14" fill="url(#glow)" />
+  <path d="M 14 34 V 21 A 7 7 0 0 1 21 14 H 34" stroke="url(#silver)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M 50 30 V 43 A 7 7 0 0 1 43 50 H 30" stroke="url(#silver)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="43.5" cy="14" r="2.5" fill="#A3E635" />
+  <circle cx="20.5" cy="50" r="2.5" fill="#A3E635" />
+  <path d="M 39.5 23.5 H 28 A 4.5 4.5 0 0 0 23.5 28 V 36 A 4.5 4.5 0 0 0 28 40.5 H 39.5" stroke="url(#silver)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round" />
+  <rect x="29.5" y="29.8" width="12.1" height="4.4" rx="2.2" fill="url(#lime)" />
 </svg>

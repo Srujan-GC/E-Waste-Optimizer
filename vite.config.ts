@@ -4,6 +4,7 @@ import react from "@vitejs/plugin-react";
 
 export default defineConfig({
   plugins: [react()],
+  envPrefix: ["VITE_", "NEXT_PUBLIC_"],
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "./src"),
@@ -20,8 +21,8 @@ export default defineConfig({
       "react-router-dom",
       "recharts",
       "lucide-react",
-      "leaflet",
-      "react-leaflet",
+      "@vis.gl/react-google-maps",
+      "@googlemaps/markerclusterer",
       "gsap",
       "gsap/ScrollTrigger",
       "framer-motion",
@@ -38,7 +39,7 @@ export default defineConfig({
             { name: "three-vendor", test: /node_modules[\\/]three[\\/]/, priority: 25 },
             { name: "charts-vendor", test: /node_modules[\\/](recharts|d3-.*|victory-vendor)[\\/]/, priority: 20 },
             { name: "motion-vendor", test: /node_modules[\\/](framer-motion|gsap)[\\/]/, priority: 15 },
-            { name: "map-vendor", test: /node_modules[\\/](leaflet|react-leaflet)[\\/]/, priority: 10 },
+            { name: "map-vendor", test: /node_modules[\\/](@vis\.gl[\\/]react-google-maps|@googlemaps[\\/]markerclusterer)[\\/]/, priority: 10 },
           ],
         },
       },

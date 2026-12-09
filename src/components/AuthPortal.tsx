@@ -10,7 +10,7 @@ import {
   MapPin,
   Trophy,
 } from "lucide-react";
-import EcoWardLogo from "@/components/EcoWardLogo";
+import { BrandWordmark } from "@/components/EcoWardLogo";
 import {
   DATA_CHANGE_EVENT,
   fetchStats,
@@ -39,6 +39,7 @@ export default function AuthPortal({ initialMode = "login" }: { initialMode?: Au
     wards: 0,
     bins: 0,
     centres: 0,
+    recyclers: 0,
     completedPickups: 0,
   });
   const [selectedWardId, setSelectedWardId] = useState<number | null>(null);
@@ -190,16 +191,28 @@ export default function AuthPortal({ initialMode = "login" }: { initialMode?: Au
         {/* Left panel: Live Bengaluru ward status & member benefits */}
         <aside className="auth-showcase">
           <div>
-            <Link to="/" className="auth-showcase-brand">
-              <EcoWardLogo size={38} variant="app-icon" />
-              <span>E-WASTE OPTIMIZER</span>
+            <Link to="/" className="auth-showcase-brand" aria-label="E-Waste Finder home">
+              <BrandWordmark size="md" variant="app-icon" />
             </Link>
 
             <div className="auth-showcase-copy" style={{ marginTop: 28 }}>
+              <span
+                style={{
+                  display: "block",
+                  fontSize: 13,
+                  fontWeight: 700,
+                  letterSpacing: "0.08em",
+                  textTransform: "uppercase",
+                  color: "#a3e635",
+                  marginBottom: 10,
+                }}
+              >
+                Find. Recycle. Make a Difference.
+              </span>
               <h1>Responsible e-waste recycling across Bengaluru.</h1>
               <p>
-                Sign in to track your submitted bin reports, manage doorstep pickups, and follow
-                recycling progress in your neighbourhood ward.
+                Discover nearby e-waste recycling centres, report electronic waste, schedule pickups,
+                and contribute to a cleaner Bengaluru.
               </p>
             </div>
           </div>
@@ -326,7 +339,7 @@ export default function AuthPortal({ initialMode = "login" }: { initialMode?: Au
             <h2>
               {mode === "login"
                 ? "Sign in to your account"
-                : "Create your E-Waste Optimizer account"}
+                : "Create your E-Waste Finder account"}
             </h2>
             <p>
               {mode === "login"
@@ -546,7 +559,7 @@ export default function AuthPortal({ initialMode = "login" }: { initialMode?: Au
                       ? "Signing in..."
                       : "Creating account..."
                     : mode === "login"
-                      ? "Sign in to E-Waste Optimizer"
+                      ? "Sign in to E-Waste Finder"
                       : "Create account"}
                 </span>
                 <ArrowRight size={16} />

@@ -239,7 +239,7 @@ export default function InteractiveDataDashboard({
       }
     }
 
-    return Array.from(names.values())
+    const rows = Array.from(names.values())
       .map((entry) => ({
         wardName: entry.wardName,
         corporation: entry.corporation,
@@ -250,7 +250,10 @@ export default function InteractiveDataDashboard({
         binCount: entry.fills.length,
         centres: entry.centres,
       }))
-      .sort((a, b) => b.avgFill - a.avgFill);
+      .filter((entry) => entry.binCount > 0 || entry.centres > 0)
+      .sort((a, b) => b.avgFill - a.avgFill || b.binCount - a.binCount || b.centres - a.centres);
+
+    return rows.slice(0, 16);
   }, [wardsInCorp, filteredBins, corpFilter, wardFilter]);
 
   const streamBreakdown = useMemo(() => {
@@ -418,7 +421,7 @@ export default function InteractiveDataDashboard({
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `ecoward-analytics-${new Date().toISOString().slice(0, 10)}.csv`;
+    anchor.download = `ewaste-finder-analytics-${new Date().toISOString().slice(0, 10)}.csv`;
     anchor.click();
     URL.revokeObjectURL(url);
     showToast(`Exported ${queueRows.length} filtered bin records to CSV.`, "success");
@@ -729,17 +732,17 @@ export default function InteractiveDataDashboard({
 
             {wardChartData.length === 0 ? (
               <div className="dash-empty-box">
-                <strong style={{ fontSize: 16 }}>No ward or bin telemetry yet</strong>
-                <p className="muted" style={{ margin: 0, maxWidth: "44ch", fontSize: 13 }}>
-                  Once administrators register Bengaluru wards and pin bins on the map, live fill
-                  levels and capacity trends appear here.
+                <strong style={{ fontSize: 16 }}>Operational bin telemetry is at 0</strong>
+                <p className="muted" style={{ margin: 0, maxWidth: "48ch", fontSize: 13 }}>
+                  {wards.length} official GBA 2025 wards are loaded. Live bin fill percentages stay at
+                  0% until residents report bins or admins log active smart bins.
                 </p>
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 6 }}>
                   <Link className="btn light" to="/admin">
-                    Add wards &amp; bins in Admin
+                    Add bins in Admin
                   </Link>
                   <Link className="btn outline" to="/explore">
-                    View city map
+                    View GBA wards &amp; recyclers
                   </Link>
                 </div>
               </div>
@@ -1226,7 +1229,9 @@ export default function InteractiveDataDashboard({
                                   />
                                   Coordinates:{" "}
                                   <span className="mono-num">
-                                    {b.lat.toFixed(4)}, {b.lng.toFixed(4)}
+                                    {b.lat != null && b.lng != null
+                                      ? `${b.lat.toFixed(4)}, ${b.lng.toFixed(4)}`
+                                      : "Awaiting coordinate verification"}
                                   </span>{" "}
                                   · Updated by <strong>{b.updatedBy}</strong> · Status:{" "}
                                   <strong>{b.status.replace("_", " ")}</strong>

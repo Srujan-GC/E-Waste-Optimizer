@@ -16,34 +16,34 @@ import { showToast } from "@/lib/toast";
 
 const BRAND_COLORS = [
   {
-    name: "Deep Midnight Green",
-    role: "Primary canvas & app icon base",
-    hex: "#061A12",
-    textColor: "#ECFDF5",
+    name: "Obsidian Black",
+    role: "Primary background & icon chassis",
+    hex: "#070908",
+    textColor: "#F8FAFC",
   },
   {
-    name: "Electric Emerald",
-    role: "Primary action & orbital energy",
-    hex: "#10B981",
-    textColor: "#04120B",
-  },
-  {
-    name: "Subtle Cyan",
-    role: "Intelligence nexus & data accent",
-    hex: "#22D3EE",
-    textColor: "#04120B",
-  },
-  {
-    name: "Obsidian Graphite",
-    role: "Structural surfaces & dark elevation",
-    hex: "#111915",
-    textColor: "#F4F7F5",
+    name: "Electric Lime",
+    role: "Rebirth prism & high-tech highlight",
+    hex: "#A3E635",
+    textColor: "#070908",
   },
   {
     name: "Metallic Silver",
-    role: "Neutral light surfaces & precision type",
+    role: "Optical scanner bracket & primary type",
     hex: "#E2E8F0",
-    textColor: "#090D0B",
+    textColor: "#070908",
+  },
+  {
+    name: "Carbon Graphite",
+    role: "Elevated panels & hardware surfaces",
+    hex: "#111513",
+    textColor: "#F8FAFC",
+  },
+  {
+    name: "Pure White",
+    role: "Light polarity & monochrome invert",
+    hex: "#FFFFFF",
+    textColor: "#070908",
   },
 ] as const;
 
@@ -53,7 +53,12 @@ export default function BrandPage() {
 
   const downloadSvg = (
     filename: string,
-    options: { includeWordmark: boolean; contained: boolean; tone: BrandTone }
+    options: {
+      includeWordmark: boolean;
+      contained: boolean;
+      tone: BrandTone;
+      includeTagline?: boolean;
+    }
   ) => {
     const markup = buildBrandSvgMarkup(options);
     const blob = new Blob([markup], { type: "image/svg+xml;charset=utf-8" });
@@ -87,13 +92,14 @@ export default function BrandPage() {
           <MotionTextReveal
             as="h1"
             lines={[
-              { text: "E-WASTE OPTIMIZER" },
-              { text: "Visual Identity & Mark", highlight: true },
+              { text: "E-WASTE FINDER" },
+              { text: "Electronics · Discovery · Rebirth", highlight: true },
             ]}
           />
           <p className="muted">
-            Precision geometric symbolism uniting continuous circular recovery, orthogonal PCB
-            circuit routing, and a central silicon optimization nexus.
+            Find. Recycle. Make a Difference. Built on a symmetrical circular-arc optical scanner
+            aperture (Discovery), smooth PCB micro-via nodes and rounded E-chassis (Electronics),
+            and an energized electric-lime core bar (Rebirth).
           </p>
         </div>
 
@@ -104,17 +110,18 @@ export default function BrandPage() {
             onClick={() => setShowGrid((prev) => !prev)}
             aria-pressed={showGrid}
           >
-            <Grid3X3 size={15} color="#34d399" />
+            <Grid3X3 size={15} color="#a3e635" />
             <span>{showGrid ? "Hide geometry grid" : "Show geometry grid"}</span>
           </button>
           <MagneticButton
             type="button"
             className="btn"
             onClick={() =>
-              downloadSvg("ewaste-optimizer-primary-dark.svg", {
+              downloadSvg("ewaste-finder-primary-dark.svg", {
                 includeWordmark: true,
-                contained: false,
+                contained: true,
                 tone: "brand",
+                includeTagline: true,
               })
             }
           >
@@ -124,29 +131,29 @@ export default function BrandPage() {
         </div>
       </div>
 
-      {/* 1. Primary Logo: Light Surface vs Dark Surface */}
+      {/* 1. Primary Horizontal Logo: Dark vs Light Surface */}
       <section className="section" style={{ paddingTop: 36, paddingBottom: 24 }}>
         <div className="section-head">
           <div>
-            <span className="eyebrow">01. Primary Lockups</span>
+            <span className="eyebrow">01. Primary Horizontal Lockup</span>
             <h2>Dark &amp; light surface polarity</h2>
           </div>
-          <span className="small muted">Icon + E-WASTE OPTIMIZER custom wordmark</span>
+          <span className="small muted">Symbol + engineered E-WASTE FINDER wordmark + tagline</span>
         </div>
 
         <div className="brand-showcase-split">
-          {/* Dark Background Primary */}
           <InteractiveTiltCard className="brand-plate brand-plate--dark">
             <div className="brand-plate-head">
-              <span className="small">Dark Background · Midnight Obsidian</span>
+              <span className="small">Dark Background · Obsidian Black (#070908)</span>
               <button
                 type="button"
                 className="preset-btn"
                 onClick={() =>
-                  downloadSvg("ewaste-optimizer-dark.svg", {
+                  downloadSvg("ewaste-finder-horizontal-dark.svg", {
                     includeWordmark: true,
-                    contained: false,
+                    contained: true,
                     tone: "brand",
+                    includeTagline: true,
                   })
                 }
               >
@@ -154,24 +161,29 @@ export default function BrandPage() {
               </button>
             </div>
             <div className={`brand-stage ${showGrid ? "has-grid" : ""}`}>
-              <BrandWordmark size="lg" tone="brand" variant="standalone" />
+              <BrandWordmark
+                size="lg"
+                tone="brand"
+                variant="app-icon"
+                subtitle="FIND. RECYCLE. MAKE A DIFFERENCE."
+              />
             </div>
           </InteractiveTiltCard>
 
-          {/* Clean Neutral Light Background Primary */}
           <InteractiveTiltCard className="brand-plate brand-plate--light">
             <div className="brand-plate-head">
               <span className="small" style={{ color: "#334155" }}>
-                Light Background · Clean Neutral Porcelain
+                Light Background · Clean Pure Surface
               </span>
               <button
                 type="button"
                 className="preset-btn brand-btn-light-surface"
                 onClick={() =>
-                  downloadSvg("ewaste-optimizer-light.svg", {
+                  downloadSvg("ewaste-finder-horizontal-light.svg", {
                     includeWordmark: true,
-                    contained: false,
+                    contained: true,
                     tone: "light-surface",
+                    includeTagline: true,
                   })
                 }
               >
@@ -179,33 +191,38 @@ export default function BrandPage() {
               </button>
             </div>
             <div className={`brand-stage ${showGrid ? "has-grid-light" : ""}`}>
-              <BrandWordmark size="lg" tone="light-surface" variant="standalone" />
+              <BrandWordmark
+                size="lg"
+                tone="light-surface"
+                variant="app-icon"
+                subtitle="FIND. RECYCLE. MAKE A DIFFERENCE."
+              />
             </div>
           </InteractiveTiltCard>
         </div>
       </section>
 
-      {/* 2. Standalone Icon, App Icon & Optical Scale */}
+      {/* 2. Standalone Symbol, Compact Navbar & App Icon / Favicon */}
       <section className="section" style={{ paddingTop: 22, paddingBottom: 24 }}>
         <div className="section-head">
           <div>
-            <span className="eyebrow sky">02. Symbol Architecture</span>
-            <h2>Standalone mark, app icon &amp; optical scaling</h2>
+            <span className="eyebrow sky">02. Mark &amp; Compact Navigation</span>
+            <h2>Favicon, navbar lockup &amp; monochrome documents</h2>
           </div>
         </div>
 
         <div className="grid3">
-          {/* Standalone Icon + Multi-size test */}
+          {/* Standalone Symbol & Favicon Scaling */}
           <InteractiveTiltCard className="card card-interactive">
             <div className="brand-plate-head" style={{ marginBottom: 16 }}>
-              <b>Standalone Symbol</b>
+              <b>Standalone &amp; Favicon</b>
               <button
                 type="button"
                 className="preset-btn"
                 onClick={() =>
-                  downloadSvg("ewaste-optimizer-symbol.svg", {
+                  downloadSvg("ewaste-finder-favicon.svg", {
                     includeWordmark: false,
-                    contained: false,
+                    contained: true,
                     tone: "brand",
                   })
                 }
@@ -218,30 +235,30 @@ export default function BrandPage() {
             </div>
             <div className="brand-scale-strip" aria-label="Optical scale sizes">
               <div>
-                <EcoWardLogo size={40} variant="standalone" />
-                <span className="mono-num small">40px</span>
+                <EcoWardLogo size={40} variant="app-icon" />
+                <span className="mono-num small">40px App</span>
               </div>
               <div>
                 <EcoWardLogo size={28} variant="standalone" />
-                <span className="mono-num small">28px</span>
+                <span className="mono-num small">28px UI</span>
               </div>
               <div>
-                <EcoWardLogo size={16} variant="standalone" />
-                <span className="mono-num small">16px</span>
+                <EcoWardLogo size={16} variant="app-icon" />
+                <span className="mono-num small">16px Fav</span>
               </div>
             </div>
           </InteractiveTiltCard>
 
-          {/* App Icon Preview (Dark + Light squircle) */}
+          {/* Compact Navbar Lockup + Dark/Light Icon */}
           <InteractiveTiltCard className="card card-interactive">
             <div className="brand-plate-head" style={{ marginBottom: 16 }}>
-              <b>App Icon System</b>
+              <b>Compact Navbar Lockup</b>
               <button
                 type="button"
                 className="preset-btn"
                 onClick={() =>
-                  downloadSvg("ewaste-optimizer-app-icon.svg", {
-                    includeWordmark: false,
+                  downloadSvg("ewaste-finder-navbar.svg", {
+                    includeWordmark: true,
                     contained: true,
                     tone: "brand",
                   })
@@ -250,56 +267,86 @@ export default function BrandPage() {
                 <Download size={13} /> SVG
               </button>
             </div>
+            <div
+              style={{
+                padding: "14px 16px",
+                borderRadius: 12,
+                background: "#070908",
+                border: "1px solid rgba(226, 232, 240, 0.16)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                marginBottom: 14,
+              }}
+            >
+              <BrandWordmark size="sm" tone="brand" variant="app-icon" />
+              <span className="mono-num small" style={{ color: "#a3e635" }}>
+                32px
+              </span>
+            </div>
             <div className="brand-appicon-row">
               <div className="brand-appicon-cell">
-                <EcoWardLogo size={84} variant="app-icon" tone="brand" />
-                <span className="small">Midnight Emerald</span>
+                <EcoWardLogo size={72} variant="app-icon" tone="brand" />
+                <span className="small">Obsidian Icon</span>
               </div>
-              <div className="brand-appicon-cell">
-                <EcoWardLogo size={84} variant="app-icon" tone="light-surface" />
-                <span className="small">Porcelain Mint</span>
+              <div className="brand-appicon-cell" style={{ background: "#f8fafc", color: "#070908" }}>
+                <EcoWardLogo size={72} variant="app-icon" tone="light-surface" />
+                <span className="small" style={{ color: "#070908", fontWeight: 700 }}>
+                  Light Icon
+                </span>
               </div>
             </div>
-            <p className="small muted" style={{ marginTop: 14, marginBottom: 0 }}>
-              Calibrated for iOS/Android launchers, desktop PWAs, and 16px browser favicons.
-            </p>
           </InteractiveTiltCard>
 
-          {/* Monochrome Pair */}
+          {/* Monochrome Pure Black & Pure White for Academic Papers & Print */}
           <InteractiveTiltCard className="card card-interactive">
             <div className="brand-plate-head" style={{ marginBottom: 16 }}>
-              <b>Monochrome System</b>
-              <button
-                type="button"
-                className="preset-btn"
-                onClick={() =>
-                  downloadSvg("ewaste-optimizer-mono-black.svg", {
-                    includeWordmark: false,
-                    contained: false,
-                    tone: "mono-dark",
-                  })
-                }
-              >
-                <Download size={13} /> SVG
-              </button>
+              <b>Monochrome (Papers / Print)</b>
+              <div style={{ display: "flex", gap: 6 }}>
+                <button
+                  type="button"
+                  className="preset-btn"
+                  onClick={() =>
+                    downloadSvg("ewaste-finder-mono-black.svg", {
+                      includeWordmark: true,
+                      contained: false,
+                      tone: "mono-dark",
+                      includeTagline: true,
+                    })
+                  }
+                >
+                  <Download size={12} /> Black
+                </button>
+                <button
+                  type="button"
+                  className="preset-btn"
+                  onClick={() =>
+                    downloadSvg("ewaste-finder-mono-white.svg", {
+                      includeWordmark: true,
+                      contained: false,
+                      tone: "mono-light",
+                      includeTagline: true,
+                    })
+                  }
+                >
+                  <Download size={12} /> White
+                </button>
+              </div>
             </div>
-            <div className="brand-mono-split">
-              <div className="brand-mono-tile brand-mono-tile--white">
-                <EcoWardLogo size={48} variant="standalone" tone="mono-dark" />
-                <span className="small" style={{ color: "#090D0B", fontWeight: 700 }}>
-                  Pure Black
+            <div style={{ display: "grid", gap: 12 }}>
+              <div className="brand-mono-tile brand-mono-tile--white" style={{ padding: "18px 16px" }}>
+                <BrandWordmark size="sm" variant="standalone" tone="mono-dark" />
+                <span className="small" style={{ color: "#070908", fontWeight: 700 }}>
+                  Pure Black · Academic &amp; Light Documents
                 </span>
               </div>
-              <div className="brand-mono-tile brand-mono-tile--black">
-                <EcoWardLogo size={48} variant="standalone" tone="mono-light" />
+              <div className="brand-mono-tile brand-mono-tile--black" style={{ padding: "18px 16px" }}>
+                <BrandWordmark size="sm" variant="standalone" tone="mono-light" />
                 <span className="small" style={{ color: "#FFFFFF", fontWeight: 700 }}>
-                  Pure White
+                  Pure White · Dark Media &amp; Hardware Etch
                 </span>
               </div>
             </div>
-            <p className="small muted" style={{ marginTop: 14, marginBottom: 0 }}>
-              Zero-gradient fallback for hardware embossing, invoices, and single-ink print.
-            </p>
           </InteractiveTiltCard>
         </div>
       </section>
@@ -341,28 +388,29 @@ export default function BrandPage() {
 
         <div className="brand-type-grid">
           <div className="card">
-            <span className="small" style={{ color: "#6ee7b7", fontWeight: 700 }}>
+            <span className="small" style={{ color: "#a3e635", fontWeight: 700 }}>
               Wordmark &amp; Display Face
             </span>
             <h3 style={{ fontSize: 28, letterSpacing: "0.08em", margin: "10px 0 6px" }}>
               PLUS JAKARTA SANS
             </h3>
             <p className="muted" style={{ margin: 0 }}>
-              Geometric uppercase wordmark set at <span className="mono-num">800/600</span> weight
-              split with balanced <span className="mono-num">+0.11em</span> tracking for global
-              hardware-software authority.
+              Geometric uppercase wordmark set at <span className="mono-num">800/700</span> weight
+              with rounded electric-lime capsule divider and <span className="mono-num">+0.14em</span>{" "}
+              tracking for refined hardware-software authority.
             </p>
           </div>
           <div className="card">
-            <span className="small" style={{ color: "#7dd3fc", fontWeight: 700 }}>
-              UI Body &amp; Telemetry Pairing
+            <span className="small" style={{ color: "#e2e8f0", fontWeight: 700 }}>
+              Tagline &amp; Telemetry Face
             </span>
             <h3 style={{ fontSize: 28, letterSpacing: "-0.02em", margin: "10px 0 6px" }}>
               Manrope · JetBrains Mono
             </h3>
             <p className="muted" style={{ margin: 0 }}>
-              Clean neo-grotesque body copy paired strictly with tabular monospace telemetry indices{" "}
-              <span className="mono-num">0123456789%</span> across maps and live dashboards.
+              Clean neo-grotesque body copy paired with uppercase{" "}
+              <span className="mono-num">FIND. RECYCLE. MAKE A DIFFERENCE.</span> monospace
+              telemetry styling.
             </p>
           </div>
         </div>

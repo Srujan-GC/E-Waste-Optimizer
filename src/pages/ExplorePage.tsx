@@ -1,7 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { MapPin, Navigation, X } from "lucide-react";
+import {
+  Compass,
+  ExternalLink,
+  Layers,
+  LocateFixed,
+  MapPin,
+  Navigation,
+  ShieldCheck,
+  X,
+} from "lucide-react";
 import MapLoader from "@/components/MapLoader";
 import { AnimatedNumber, Reveal } from "@/components/ScrollReveal";
 import {
@@ -9,32 +18,92 @@ import {
   MOTION_EASE,
   MagneticLink,
 } from "@/components/MotionPrimitives";
-import { DATA_CHANGE_EVENT, fetchBins, fetchCentres, fetchWards } from "@/lib/api";
-import type { Centre, EwasteBin, Ward } from "@/lib/data";
+import {
+  DATA_CHANGE_EVENT,
+  fetchBins,
+  fetchCentres,
+  fetchRecyclers,
+  fetchWards,
+} from "@/lib/api";
+import {
+  type Centre,
+  type EwasteBin,
+  type RecyclerRecord,
+  type Ward,
+  formatFillLabel,
+} from "@/lib/data";
+import { buildGoogleMapsDirectionsUrl } from "@/lib/googleGeocoding";
+import { haversineDistanceKm } from "@/lib/gisIngestion";
 
-type MapFilter = "all" | "bins" | "centres" | "needs_pickup";
+type MapFilter = "all" | "recyclers" | "centres" | "unverified" | "bins" | "needs_pickup";
+
+type NearestItem = {
+  kind: "recycler" | "centre";
+  id: string | number;
+  name: string;
+  address: string;
+  lat: number;
+  lng: number;
+  distanceKm: number;
+  badgeLabel: string;
+  wardLabel?: string;
+  verified: boolean;
+};
 
 export default function ExplorePage() {
   const [searchParams] = useSearchParams();
   const initialQuery = searchParams.get("q") || "";
+  const initialWardParam = searchParams.get("ward") || "";
+  const initialLayer = (searchParams.get("layer") as MapFilter) || "all";
 
   const [centres, setCentres] = useState<Centre[]>([]);
+  const [recyclers, setRecyclers] = useState<RecyclerRecord[]>([]);
   const [bins, setBins] = useState<EwasteBin[]>([]);
   const [wards, setWards] = useState<Ward[]>([]);
-  const [filter, setFilter] = useState<MapFilter>("all");
+
+  const [filter, setFilter] = useState<MapFilter>(
+    ["all", "recyclers", "centres", "unverified", "bins", "needs_pickup"].includes(initialLayer)
+      ? initialLayer
+      : "all"
+  );
   const [query, setQuery] = useState(initialQuery);
-  const [selectedWard, setSelectedWard] = useState<string>(initialQuery);
+  const [corpFilter, setCorpFilter] = useState("All corporations");
+  const [selectedWardName, setSelectedWardName] = useState<string>(initialQuery);
+  const [showWardBoundaries, setShowWardBoundaries] = useState(true);
   const [selectedBinId, setSelectedBinId] = useState<number | null>(null);
+  const [manualFocus, setManualFocus] = useState<{ lat: number; lng: number; zoom?: number } | null>(
+    null
+  );
+
+  // Explicit user-triggered geolocation state (never runs automatically on load)
+  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
+  const [geoLabel, setGeoLabel] = useState("");
+  const [geoError, setGeoError] = useState("");
+  const [geoBusy, setGeoBusy] = useState(false);
 
   useEffect(() => {
     let active = true;
     const load = () => {
-      Promise.all([fetchCentres(), fetchBins(), fetchWards()]).then(([c, b, w]) => {
-        if (!active) return;
-        setCentres(c);
-        setBins(b);
-        setWards(w);
-      });
+      Promise.all([fetchCentres(), fetchRecyclers(), fetchBins(), fetchWards()]).then(
+        ([c, r, b, w]) => {
+          if (!active) return;
+          setCentres(c);
+          setRecyclers(r);
+          setBins(b);
+          setWards(w);
+          if (initialWardParam) {
+            const matched = w.find(
+              (ward) =>
+                String(ward.wardNumber) === initialWardParam ||
+                ward.name.toLowerCase() === initialWardParam.toLowerCase()
+            );
+            if (matched) {
+              setSelectedWardName(matched.name);
+              setCorpFilter(matched.corporation);
+            }
+          }
+        }
+      );
     };
     load();
     window.addEventListener(DATA_CHANGE_EVENT, load);
@@ -42,18 +111,56 @@ export default function ExplorePage() {
       active = false;
       window.removeEventListener(DATA_CHANGE_EVENT, load);
     };
-  }, []);
+  }, [initialWardParam]);
+
+  const corporations = useMemo(
+    () => [
+      "All corporations",
+      ...Array.from(new Set(wards.map((w) => w.corporation).filter(Boolean))).sort(),
+    ],
+    [wards]
+  );
+
+  const wardsInCorp = useMemo(() => {
+    const base =
+      corpFilter === "All corporations"
+        ? wards
+        : wards.filter((w) => w.corporation === corpFilter);
+    return [...base].sort((a, b) => (a.wardNumber ?? a.id) - (b.wardNumber ?? b.id));
+  }, [wards, corpFilter]);
+
+  const activeWardRecord = useMemo(() => {
+    if (!selectedWardName) return null;
+    return (
+      wards.find((w) => w.name.toLowerCase() === selectedWardName.toLowerCase()) ?? null
+    );
+  }, [wards, selectedWardName]);
 
   const highFillBinsCount = useMemo(
     () => bins.filter((b) => b.fill >= 80 || b.status === "needs_pickup").length,
     [bins]
   );
 
+  const verifiedCentres = useMemo(
+    () => centres.filter((c) => c.verified && c.verificationStatus !== "unverified_listing"),
+    [centres]
+  );
+  const unverifiedCentres = useMemo(
+    () => centres.filter((c) => !c.verified || c.verificationStatus === "unverified_listing"),
+    [centres]
+  );
+
+  const filteredWardsForMap = useMemo(() => {
+    if (corpFilter === "All corporations") return wards;
+    return wards.filter((w) => w.corporation === corpFilter);
+  }, [wards, corpFilter]);
+
   const filteredBins = useMemo(() => {
+    if (filter === "centres" || filter === "recyclers" || filter === "unverified") return [];
     const q = query.trim().toLowerCase();
     return bins.filter((b) => {
       const matchesWard =
-        !selectedWard || b.wardName.toLowerCase() === selectedWard.toLowerCase();
+        !selectedWardName || b.wardName.toLowerCase() === selectedWardName.toLowerCase();
       const matchesQuery =
         !q ||
         b.name.toLowerCase().includes(q) ||
@@ -61,54 +168,211 @@ export default function ExplorePage() {
         b.address.toLowerCase().includes(q);
       if (!matchesWard || !matchesQuery) return false;
       if (filter === "needs_pickup") return b.fill >= 80 || b.status === "needs_pickup";
-      return filter === "all" || filter === "bins";
+      return true;
     });
-  }, [bins, filter, query, selectedWard]);
+  }, [bins, filter, query, selectedWardName]);
 
   const filteredCentres = useMemo(() => {
-    if (filter === "bins" || filter === "needs_pickup") return [];
+    if (filter === "bins" || filter === "needs_pickup" || filter === "recyclers") return [];
     const q = query.trim().toLowerCase();
-    return centres.filter(
-      (c) =>
-        !q || c.name.toLowerCase().includes(q) || c.address.toLowerCase().includes(q)
-    );
-  }, [centres, filter, query]);
+    return centres.filter((c) => {
+      if (filter === "centres" && (!c.verified || c.verificationStatus === "unverified_listing")) {
+        return false;
+      }
+      if (
+        filter === "unverified" &&
+        c.verified &&
+        c.verificationStatus !== "unverified_listing"
+      ) {
+        return false;
+      }
+      if (
+        corpFilter !== "All corporations" &&
+        c.corporation &&
+        c.corporation !== corpFilter
+      ) {
+        return false;
+      }
+      if (
+        selectedWardName &&
+        c.wardName &&
+        c.wardName.toLowerCase() !== selectedWardName.toLowerCase() &&
+        !c.address.toLowerCase().includes(selectedWardName.toLowerCase())
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        c.name.toLowerCase().includes(q) ||
+        c.address.toLowerCase().includes(q) ||
+        (c.wardName?.toLowerCase().includes(q) ?? false)
+      );
+    });
+  }, [centres, filter, query, corpFilter, selectedWardName]);
+
+  const filteredRecyclers = useMemo(() => {
+    if (filter === "bins" || filter === "needs_pickup" || filter === "centres" || filter === "unverified") {
+      return [];
+    }
+    const q = query.trim().toLowerCase();
+    return recyclers.filter((r) => {
+      if (
+        corpFilter !== "All corporations" &&
+        r.corporation !== corpFilter
+      ) {
+        return false;
+      }
+      if (selectedWardName) {
+        const matchesWard =
+          r.wardName?.toLowerCase() === selectedWardName.toLowerCase() ||
+          r.registeredAddress.toLowerCase().includes(selectedWardName.toLowerCase());
+        if (!matchesWard) return false;
+      }
+      if (!q) return true;
+      return (
+        r.recyclerName.toLowerCase().includes(q) ||
+        r.registeredAddress.toLowerCase().includes(q) ||
+        (r.district?.toLowerCase().includes(q) ?? false) ||
+        (r.wardName?.toLowerCase().includes(q) ?? false) ||
+        (r.authorizationNumber?.toLowerCase().includes(q) ?? false)
+      );
+    });
+  }, [recyclers, filter, query, corpFilter, selectedWardName]);
+
+  const geocodedFilteredRecyclers = useMemo(
+    () => filteredRecyclers.filter((r) => r.latitude != null && r.longitude != null),
+    [filteredRecyclers]
+  );
+
+  const addressOnlyRecyclers = useMemo(
+    () => filteredRecyclers.filter((r) => r.latitude == null || r.longitude == null),
+    [filteredRecyclers]
+  );
 
   const selectedBin = useMemo(
     () => bins.find((b) => b.id === selectedBinId) ?? null,
     [bins, selectedBinId]
   );
 
-  const activeWardRecord = useMemo(() => {
-    if (!selectedWard) return null;
-    return wards.find((w) => w.name.toLowerCase() === selectedWard.toLowerCase()) ?? null;
-  }, [wards, selectedWard]);
-
   const focusTarget = useMemo(() => {
-    if (!selectedWard || filteredBins.length === 0) return null;
-    const avgLat = filteredBins.reduce((s, b) => s + b.lat, 0) / filteredBins.length;
-    const avgLng = filteredBins.reduce((s, b) => s + b.lng, 0) / filteredBins.length;
-    return { lat: avgLat, lng: avgLng, zoom: 13 };
-  }, [selectedWard, filteredBins]);
+    if (manualFocus) return manualFocus;
+    if (activeWardRecord?.centroidLat && activeWardRecord?.centroidLng) {
+      return { lat: activeWardRecord.centroidLat, lng: activeWardRecord.centroidLng, zoom: 13 };
+    }
+    if (selectedWardName && filteredBins.length > 0) {
+      const avgLat = filteredBins.reduce((s, b) => s + b.lat, 0) / filteredBins.length;
+      const avgLng = filteredBins.reduce((s, b) => s + b.lng, 0) / filteredBins.length;
+      return { lat: avgLat, lng: avgLng, zoom: 13 };
+    }
+    return null;
+  }, [manualFocus, activeWardRecord, selectedWardName, filteredBins]);
 
-  function handleSelectWard(name: string) {
-    setSelectedBinId(null);
-    setSelectedWard((prev) => {
-      const next = prev.toLowerCase() === name.toLowerCase() ? "" : name;
-      setQuery(next);
-      return next;
-    });
+  // Nearest verified facilities calculation (only runs when user explicitly provides/picks a reference point)
+  const nearestFacilities = useMemo<NearestItem[]>(() => {
+    if (!userLocation) return [];
+    const items: NearestItem[] = [];
+
+    for (const c of verifiedCentres) {
+      if (c.lat == null || c.lng == null) continue;
+      items.push({
+        kind: "centre",
+        id: c.id,
+        name: c.name,
+        address: c.address,
+        lat: c.lat,
+        lng: c.lng,
+        distanceKm: haversineDistanceKm(userLocation.lat, userLocation.lng, c.lat, c.lng),
+        badgeLabel: "KSPCB Collection Centre",
+        wardLabel: c.wardName ? `GBA Ward ${c.wardNumber ?? ""} ${c.wardName}`.trim() : undefined,
+        verified: true,
+      });
+    }
+
+    for (const r of recyclers) {
+      if (r.latitude == null || r.longitude == null) continue;
+      items.push({
+        kind: "recycler",
+        id: r.id,
+        name: r.recyclerName,
+        address: r.registeredAddress,
+        lat: r.latitude,
+        lng: r.longitude,
+        distanceKm: haversineDistanceKm(
+          userLocation.lat,
+          userLocation.lng,
+          r.latitude,
+          r.longitude
+        ),
+        badgeLabel: "CPCB Registered Recycler",
+        wardLabel: r.wardName
+          ? `GBA Ward #${r.wardNumber ?? ""} ${r.wardName}`.trim()
+          : r.district || undefined,
+        verified: true,
+      });
+    }
+
+    return items.sort((a, b) => a.distanceKm - b.distanceKm).slice(0, 6);
+  }, [userLocation, verifiedCentres, recyclers]);
+
+  function handleRequestGps() {
+    setGeoError("");
+    if (!navigator.geolocation) {
+      setGeoError("Browser geolocation is unavailable. Use ward centroid or Bengaluru centre below.");
+      return;
+    }
+    setGeoBusy(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const coords = {
+          lat: Number(pos.coords.latitude.toFixed(5)),
+          lng: Number(pos.coords.longitude.toFixed(5)),
+        };
+        setUserLocation(coords);
+        setGeoLabel("Your current GPS coordinates");
+        setManualFocus({ ...coords, zoom: 12 });
+        setGeoBusy(false);
+      },
+      (err) => {
+        setGeoBusy(false);
+        setGeoError(
+          err.code === err.PERMISSION_DENIED
+            ? "Location permission denied. You can measure distances from a selected GBA ward or Bengaluru centre instead."
+            : "Could not acquire GPS fix. Try selecting a GBA ward centroid below."
+        );
+      },
+      { enableHighAccuracy: false, timeout: 9000 }
+    );
   }
+
+  function handleSelectWard(ward: Ward | null) {
+    setSelectedBinId(null);
+    setManualFocus(null);
+    if (!ward) {
+      setSelectedWardName("");
+      return;
+    }
+    setSelectedWardName((prev) =>
+      prev.toLowerCase() === ward.name.toLowerCase() ? "" : ward.name
+    );
+  }
+
+  const mappedRecyclerCount = useMemo(
+    () => recyclers.filter((r) => r.latitude != null && r.longitude != null).length,
+    [recyclers]
+  );
 
   return (
     <div className="container">
       <div className="pagehead dashboard-header-row">
         <div>
-          <span className="eyebrow">City Map</span>
-          <h1>Find e-waste bins &amp; collection points</h1>
+          <span className="eyebrow">Verified Bengaluru GIS Map</span>
+          <h1>Find e-waste recyclers, centres &amp; GBA wards</h1>
           <p className="muted">
-            Click any bin pin, card, or ward to smoothly zoom in, inspect live fill capacity, and
-            trace its nearest recycling centre.
+            Interactive map displaying all{" "}
+            <strong style={{ color: "#6ee7b7" }}>{wards.length}</strong> official Greater Bengaluru
+            Authority (GBA 2025) ward boundaries,{" "}
+            <strong style={{ color: "#7dd3fc" }}>{recyclers.length}</strong> CPCB-approved
+            Karnataka recyclers, and verified KSPCB collection facilities.
           </p>
         </div>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
@@ -122,25 +386,19 @@ export default function ExplorePage() {
       </div>
 
       <div className="toolbar" style={{ alignItems: "center" }}>
-        <div style={{ position: "relative", display: "inline-flex", alignItems: "center" }}>
+        <div style={{ position: "relative", display: "inline-flex", alignItems: "center", flex: "1 1 230px" }}>
           <input
             className="field"
-            style={{ paddingRight: query ? 36 : 14 }}
-            placeholder="Search ward, bin, or address…"
+            style={{ width: "100%", paddingRight: query ? 36 : 14 }}
+            placeholder="Search ward, locality, CPCB recycler, or pincode…"
             value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              if (!e.target.value) setSelectedWard("");
-            }}
+            onChange={(e) => setQuery(e.target.value)}
           />
           {query && (
             <button
               type="button"
               aria-label="Clear search"
-              onClick={() => {
-                setQuery("");
-                setSelectedWard("");
-              }}
+              onClick={() => setQuery("")}
               style={{
                 position: "absolute",
                 right: 10,
@@ -156,84 +414,247 @@ export default function ExplorePage() {
             </button>
           )}
         </div>
+
+        <select
+          className="field"
+          aria-label="Filter by GBA City Corporation"
+          value={corpFilter}
+          onChange={(e) => {
+            setCorpFilter(e.target.value);
+            setSelectedWardName("");
+            setManualFocus(null);
+          }}
+        >
+          {corporations.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+
+        <select
+          className="field"
+          aria-label="Jump to GBA Ward"
+          value={selectedWardName}
+          onChange={(e) => {
+            setManualFocus(null);
+            setSelectedWardName(e.target.value);
+          }}
+        >
+          <option value="">All GBA wards ({wardsInCorp.length})</option>
+          {wardsInCorp.map((w) => (
+            <option key={w.id} value={w.name}>
+              #{w.wardNumber ?? w.id} · {w.name}
+            </option>
+          ))}
+        </select>
+
+        <button
+          type="button"
+          className={`preset-btn ${showWardBoundaries ? "active" : ""}`}
+          style={{ minHeight: 42, padding: "8px 14px", gap: 6 }}
+          onClick={() => setShowWardBoundaries((v) => !v)}
+        >
+          <Layers size={14} />
+          <span>Ward polygons ({wards.length})</span>
+        </button>
+      </div>
+
+      <div className="toolbar" style={{ marginTop: -8, marginBottom: 18 }}>
         {(
           [
-            ["all", `All pins (${bins.length + centres.length})`],
+            ["all", `All mapped (${bins.length + mappedRecyclerCount + centres.filter((c) => c.lat != null).length})`],
+            ["recyclers", `CPCB Recyclers (${recyclers.length})`],
+            ["centres", `Verified Centres (${verifiedCentres.length})`],
+            ["unverified", `Unverified (${unverifiedCentres.length})`],
             ["bins", `Bins (${bins.length})`],
             ["needs_pickup", `High fill (${highFillBinsCount})`],
-            ["centres", `Centres (${centres.length})`],
           ] as const
         ).map(([key, label]) => (
           <button
             key={key}
             type="button"
             className={`preset-btn ${filter === key ? "active" : ""}`}
-            style={{ minHeight: 42, padding: "8px 14px" }}
+            style={{ minHeight: 38, padding: "7px 13px" }}
             onClick={() => setFilter(key)}
           >
             {label}
           </button>
         ))}
+
+        {(selectedWardName || corpFilter !== "All corporations" || query) && (
+          <button
+            type="button"
+            className="filter-chip-btn"
+            onClick={() => {
+              setSelectedWardName("");
+              setCorpFilter("All corporations");
+              setQuery("");
+              setManualFocus(null);
+            }}
+          >
+            <span>Reset map filters</span>
+            <X size={12} />
+          </button>
+        )}
       </div>
 
-      {wards.length > 0 && (
-        <div className="ward-quick-strip" role="group" aria-label="Quick ward zoom selector">
-          <span className="small" style={{ color: "#98aea2", fontWeight: 700, marginRight: 4 }}>
-            <Navigation size={13} style={{ display: "inline", marginRight: 5 }} />
-            Focus ward:
-          </span>
-          {wards.slice(0, 8).map((w) => {
-            const active = selectedWard.toLowerCase() === w.name.toLowerCase();
-            return (
-              <button
-                key={w.id}
-                type="button"
-                className={`ward-switcher-btn ${active ? "active" : ""}`}
-                onClick={() => handleSelectWard(w.name)}
-              >
-                {w.name}
-              </button>
-            );
-          })}
-          {selectedWard && (
-            <button
-              type="button"
-              className="filter-chip-btn"
-              onClick={() => {
-                setSelectedWard("");
-                setQuery("");
-              }}
-            >
-              <span>Clear ward</span>
-              <X size={12} />
-            </button>
-          )}
-        </div>
-      )}
-
       <MapLoader
+        wards={filteredWardsForMap}
+        showWardBoundaries={showWardBoundaries}
+        selectedWardId={activeWardRecord?.id ?? null}
+        onSelectWard={handleSelectWard}
         centres={filteredCentres}
+        recyclers={geocodedFilteredRecyclers}
         bins={filteredBins}
-        showCentres={filter === "all" || filter === "centres"}
-        showBins={filter !== "centres"}
+        showCentres={filter === "all" || filter === "centres" || filter === "unverified"}
+        showRecyclers={filter === "all" || filter === "recyclers"}
+        showBins={filter === "all" || filter === "bins" || filter === "needs_pickup"}
+        userLocation={userLocation}
         selectedBinId={selectedBinId}
         focusTarget={focusTarget}
         onSelectBin={(bin) => setSelectedBinId(bin.id)}
+        enablePlaceSearch={true}
+        searchPlaceholder="Search Bengaluru locality or landmark…"
+        onPlaceSelect={(place) => {
+          setUserLocation({ lat: place.lat, lng: place.lng });
+          setGeoLabel(place.address || place.name || "Searched place");
+          setManualFocus({ lat: place.lat, lng: place.lng, zoom: 14 });
+        }}
       />
 
       <div className="map-legend">
         <span>
-          <i className="legend-dot green" /> &lt;50% active
+          <i className="legend-dot forest" /> Collection centre (Green)
         </span>
         <span>
-          <i className="legend-dot amber" /> 50–79% filling
+          <i className="legend-dot sky" /> CPCB Verified Recycler (Blue · {geocodedFilteredRecyclers.length})
         </span>
         <span>
-          <i className="legend-dot red" /> ≥80% needs pickup
+          <i className="legend-dot unverified" /> Unverified facility (Grey · {unverifiedCentres.length})
         </span>
         <span>
-          <i className="legend-dot forest" /> Collection centre
+          <i className="legend-dot lime" /> Selected GBA ward / Reference
         </span>
+        <span>
+          <i className="legend-dot green" /> Bin &lt;50%
+        </span>
+        <span>
+          <i className="legend-dot amber" /> Bin 50–79%
+        </span>
+        <span>
+          <i className="legend-dot red" /> Bin ≥80%
+        </span>
+      </div>
+
+      {/* Nearest Verified Collection & Recycler Finder */}
+      <div className="nearest-finder-panel" role="region" aria-label="Nearest facility finder">
+        <div className="nearest-finder-head">
+          <div>
+            <div className="eyebrow sky" style={{ marginBottom: 4 }}>
+              <Compass size={13} /> Collection Centre &amp; Recycler Finder
+            </div>
+            <h2 style={{ margin: 0, fontSize: 19 }}>
+              Find closest verified e-waste facility by distance
+            </h2>
+            <p className="small" style={{ margin: "4px 0 0" }}>
+              {geoLabel
+                ? `Measuring straight-line Haversine distance from: ${geoLabel}`
+                : "Click below to locate your device (permission requested only on click) or measure from a GBA ward centroid."}
+            </p>
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="btn"
+              onClick={handleRequestGps}
+              disabled={geoBusy}
+            >
+              <LocateFixed size={15} />
+              <span>{geoBusy ? "Locating…" : "Use my GPS location"}</span>
+            </button>
+            {activeWardRecord?.centroidLat && activeWardRecord?.centroidLng ? (
+              <button
+                type="button"
+                className="btn light"
+                onClick={() => {
+                  const coords = {
+                    lat: activeWardRecord.centroidLat!,
+                    lng: activeWardRecord.centroidLng!,
+                  };
+                  setUserLocation(coords);
+                  setGeoLabel(`GBA Ward #${activeWardRecord.wardNumber ?? activeWardRecord.id} (${activeWardRecord.name})`);
+                  setGeoError("");
+                }}
+              >
+                <Navigation size={15} />
+                <span>Use selected ward centre</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn outline"
+                onClick={() => {
+                  const coords = { lat: 12.9767, lng: 77.5713 };
+                  setUserLocation(coords);
+                  setGeoLabel("Bengaluru City Centre (Majestic 12.9767, 77.5713)");
+                  setManualFocus({ ...coords, zoom: 12 });
+                  setGeoError("");
+                }}
+              >
+                <Navigation size={15} />
+                <span>Use Bengaluru centre</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {geoError && (
+          <div className="notice" style={{ margin: 0 }}>
+            {geoError}
+          </div>
+        )}
+
+        {userLocation && nearestFacilities.length > 0 && (
+          <div className="nearest-results-grid">
+            {nearestFacilities.map((item) => (
+              <div key={`${item.kind}-${item.id}`} className="nearest-result-item">
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+                  <span className={`tag ${item.kind === "recycler" ? "sky" : ""}`}>
+                    {item.badgeLabel}
+                  </span>
+                  <strong className="mono-num" style={{ color: "#a3e635", fontSize: 13 }}>
+                    {item.distanceKm.toFixed(1)} km
+                  </strong>
+                </div>
+                <strong style={{ fontSize: 14, lineHeight: 1.35 }}>{item.name}</strong>
+                <span className="small" style={{ lineHeight: 1.4 }}>{item.address}</span>
+                {item.wardLabel && (
+                  <span className="small" style={{ color: "#6ee7b7" }}>{item.wardLabel}</span>
+                )}
+                <div style={{ display: "flex", gap: 10, marginTop: 4, flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="preset-btn"
+                    onClick={() => setManualFocus({ lat: item.lat, lng: item.lng, zoom: 15 })}
+                  >
+                    Focus pin
+                  </button>
+                  <a
+                    className="preset-btn"
+                    href={buildGoogleMapsDirectionsUrl(item.lat, item.lng, userLocation)}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ gap: 5 }}
+                  >
+                    <span>Directions</span>
+                    <ExternalLink size={12} />
+                  </a>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <AnimatePresence>
@@ -246,33 +667,40 @@ export default function ExplorePage() {
             transition={{ duration: 0.28, ease: MOTION_EASE }}
             className="ward-spotlight-panel"
             role="region"
-            aria-label="Selected ward telemetry"
+            aria-label="Selected GBA ward telemetry"
           >
             <div>
               <div className="small" style={{ color: "#6ee7b7", fontWeight: 700 }}>
-                {activeWardRecord.corporation} · Ward #{activeWardRecord.id}
+                {activeWardRecord.corporation} · GBA Ward #{activeWardRecord.wardNumber ?? activeWardRecord.id}
               </div>
-              <h3 style={{ margin: "4px 0 2px", fontSize: 20 }}>{activeWardRecord.name}</h3>
-              <span className="small">{activeWardRecord.area}</span>
+              <h3 style={{ margin: "4px 0 4px", fontSize: 21 }}>{activeWardRecord.name}</h3>
+              <span className="small">
+                {[activeWardRecord.zone, activeWardRecord.division, activeWardRecord.subdivision]
+                  .filter(Boolean)
+                  .join(" · ") || activeWardRecord.area}
+                {activeWardRecord.population
+                  ? ` · Est. Pop: ${activeWardRecord.population.toLocaleString()}`
+                  : ""}
+              </span>
             </div>
 
             <div className="ward-spotlight-metrics">
               <div>
+                <span className="small">CPCB recyclers</span>
+                <strong className="mono-num">
+                  <AnimatedNumber value={activeWardRecord.recyclersCount ?? 0} />
+                </strong>
+              </div>
+              <div>
+                <span className="small">Collection centres</span>
+                <strong className="mono-num">
+                  <AnimatedNumber value={activeWardRecord.centres} />
+                </strong>
+              </div>
+              <div>
                 <span className="small">Mapped bins</span>
                 <strong className="mono-num">
                   <AnimatedNumber value={activeWardRecord.bins} />
-                </strong>
-              </div>
-              <div>
-                <span className="small">Average fill</span>
-                <strong className="mono-num">
-                  <AnimatedNumber value={activeWardRecord.fill} suffix="%" />
-                </strong>
-              </div>
-              <div>
-                <span className="small">Centres</span>
-                <strong className="mono-num">
-                  <AnimatedNumber value={activeWardRecord.centres} />
                 </strong>
               </div>
             </div>
@@ -288,11 +716,11 @@ export default function ExplorePage() {
                 type="button"
                 className="preset-btn"
                 onClick={() => {
-                  setSelectedWard("");
-                  setQuery("");
+                  setSelectedWardName("");
+                  setManualFocus(null);
                 }}
               >
-                Show all wards
+                Clear ward selection
               </button>
             </div>
           </motion.div>
@@ -317,14 +745,14 @@ export default function ExplorePage() {
                 <strong style={{ fontSize: 16 }}>{selectedBin.name}</strong>
                 <span
                   className={`tag ${
-                    selectedBin.status === "needs_pickup" || selectedBin.fill >= 80
+                    selectedBin.status === "needs_pickup" || (selectedBin.fill != null && selectedBin.fill >= 80)
                       ? "red"
-                      : selectedBin.fill >= 50
+                      : selectedBin.fill != null && selectedBin.fill >= 50
                         ? "yellow"
                         : ""
                   }`}
                 >
-                  <span className="mono-num">{selectedBin.fill}%</span> full
+                  <span className="mono-num">{formatFillLabel(selectedBin.fill)}</span>
                 </span>
               </div>
               <div className="small">
@@ -353,21 +781,191 @@ export default function ExplorePage() {
         )}
       </AnimatePresence>
 
-      {bins.length === 0 && centres.length === 0 && (
-        <div className="notice" style={{ marginTop: 20 }}>
-          No bins or collection centres have been mapped yet.{" "}
-          <Link to="/admin" style={{ fontWeight: 700, textDecoration: "underline" }}>
-            Open Admin console to add locations on the map →
-          </Link>
-        </div>
+      {/* CPCB Registered E-Waste Recyclers Section */}
+      {(filter === "all" || filter === "recyclers") && (
+        <Reveal>
+          <div className="section">
+            <div className="section-head" style={{ marginBottom: 18 }}>
+              <div>
+                <span className="eyebrow sky">CPCB Official EPR Portal</span>
+                <h2 style={{ marginBottom: 4 }}>
+                  Authorized Karnataka &amp; Bengaluru Recyclers ({filteredRecyclers.length})
+                </h2>
+                <p className="muted" style={{ margin: 0, fontSize: 14 }}>
+                  Approved recycler records ingested live from{" "}
+                  <a
+                    href="https://www.eprewaste.cpcb.gov.in/"
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ color: "#7dd3fc", textDecoration: "underline" }}
+                  >
+                    eprewaste.cpcb.gov.in
+                  </a>
+                  . Coordinates geocoded via OpenStreetMap Nominatim; unlocated facilities are listed
+                  honestly as address-only.
+                </p>
+              </div>
+            </div>
+
+            {filteredRecyclers.length === 0 ? (
+              <p className="muted">No CPCB recyclers match the active filters.</p>
+            ) : (
+              <>
+                <div className="grid3">
+                  {geocodedFilteredRecyclers.map((r) => (
+                    <InteractiveTiltCard className="card card-interactive" key={String(r.id)}>
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                        <span className="tag sky">
+                          <ShieldCheck size={12} /> CPCB Approved
+                        </span>
+                        <span className="small" style={{ color: "#98aea2" }}>
+                          {r.wardName
+                            ? `Ward #${r.wardNumber ?? ""} · ${r.wardName}`
+                            : r.district || "Karnataka"}
+                        </span>
+                      </div>
+                      <h3 style={{ marginTop: 12, fontSize: 16 }}>{r.recyclerName}</h3>
+                      <p style={{ fontSize: 13 }}>{r.registeredAddress}</p>
+                      <div className="small" style={{ marginBottom: 12 }}>
+                        Coords: {r.coordinateSource === "osm_nominatim_geocoded" ? "OSM Geocoded" : r.coordinateSource}
+                        {r.installedCapacityMta != null ? ` · ${r.installedCapacityMta} MTA` : ""}
+                      </div>
+                      {r.latitude != null && r.longitude != null && (
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            className="preset-btn"
+                            onClick={() =>
+                              setManualFocus({ lat: r.latitude!, lng: r.longitude!, zoom: 15 })
+                            }
+                          >
+                            Locate on map
+                          </button>
+                          <a
+                            className="preset-btn"
+                            href={buildGoogleMapsDirectionsUrl(r.latitude, r.longitude, userLocation)}
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{ gap: 5 }}
+                          >
+                            <span>Directions</span>
+                            <ExternalLink size={12} />
+                          </a>
+                        </div>
+                      )}
+                    </InteractiveTiltCard>
+                  ))}
+                </div>
+
+                {addressOnlyRecyclers.length > 0 && (
+                  <div className="notice" style={{ marginTop: 18 }}>
+                    <strong>
+                      Address-only CPCB recyclers ({addressOnlyRecyclers.length} without verified map
+                      coordinates):
+                    </strong>{" "}
+                    {addressOnlyRecyclers.map((r) => (
+                      <div key={String(r.id)} style={{ marginTop: 6 }}>
+                        <b>{r.recyclerName}</b> — {r.registeredAddress}{" "}
+                        <span className="tag yellow" style={{ marginLeft: 6 }}>
+                          Address-only · No verified coordinates
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </Reveal>
       )}
 
-      <Reveal>
-        <div className="section">
-          <h2>E-waste bins ({filteredBins.length})</h2>
-          <div key={`bins-${filter}`} className="panel-switch">
+      {/* KSPCB Collection Centres & Unverified Listings */}
+      {(filter === "all" || filter === "centres" || filter === "unverified") && (
+        <Reveal delayMs={40}>
+          <div className="section" style={{ paddingTop: 10 }}>
+            <h2>KSPCB Collection Centres &amp; Drop-off Directory ({filteredCentres.length})</h2>
+            {centres.length === 0 ? (
+              <div className="notice">
+                <strong>0 KSPCB collection centre records loaded yet:</strong> OpenCity&apos;s{" "}
+                <em>Karnataka - E-Waste Collection Centres KML</em> endpoint is protected by
+                Cloudflare Turnstile (HTTP 403 for automated requests). Download the KML in your
+                browser from{" "}
+                <a
+                  href="https://data.opencity.in/dataset/karnataka-waste-collection-recycling-and-processing-centres"
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ color: "#fde68a", textDecoration: "underline", fontWeight: 700 }}
+                >
+                  OpenCity KSPCB Dataset
+                </a>{" "}
+                and upload it via{" "}
+                <Link to="/admin" style={{ fontWeight: 700, textDecoration: "underline" }}>
+                  Admin Console → Data Import &amp; Logs →
+                </Link>
+              </div>
+            ) : filteredCentres.length === 0 ? (
+              <p className="muted">No collection centres match this filter.</p>
+            ) : (
+              <div className="grid3">
+                {filteredCentres.map((c) => (
+                  <InteractiveTiltCard className="card card-interactive" key={String(c.id)}>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                      <span className={`tag ${c.verified ? "" : "yellow"}`}>
+                        {c.verified ? "Verified Government / KSPCB" : "Unverified Listing"}
+                      </span>
+                      {c.lat == null || c.lng == null ? (
+                        <span className="small">Address-only</span>
+                      ) : (
+                        <span className="small">
+                          {c.wardName ? `Ward #${c.wardNumber ?? ""} ${c.wardName}` : c.district || "Karnataka"}
+                        </span>
+                      )}
+                    </div>
+                    <h3 style={{ marginTop: 12 }}>{c.name}</h3>
+                    <p>{c.address}</p>
+                    <div className="small" style={{ marginBottom: 10 }}>
+                      {c.type}
+                      {c.source ? ` · ${c.source}` : ""}
+                    </div>
+                    {c.lat != null && c.lng != null && (
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          className="preset-btn"
+                          onClick={() => setManualFocus({ lat: c.lat!, lng: c.lng!, zoom: 15 })}
+                        >
+                          Focus pin
+                        </button>
+                        <a
+                          className="preset-btn"
+                          href={buildGoogleMapsDirectionsUrl(c.lat, c.lng, userLocation)}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ gap: 5 }}
+                        >
+                          <span>Directions</span>
+                          <ExternalLink size={12} />
+                        </a>
+                      </div>
+                    )}
+                  </InteractiveTiltCard>
+                ))}
+              </div>
+            )}
+          </div>
+        </Reveal>
+      )}
+
+      {/* Community / Operational E-Waste Bins */}
+      {(filter === "all" || filter === "bins" || filter === "needs_pickup") && (
+        <Reveal delayMs={60}>
+          <div className="section" style={{ paddingTop: 10 }}>
+            <h2>Operational E-Waste Bins ({filteredBins.length})</h2>
             {filteredBins.length === 0 ? (
-              <p className="muted">No bins added or matching this filter yet.</p>
+              <p className="muted">
+                No operational e-waste bin fill readings recorded yet. Initial operational readings
+                start at 0 until residents or administrators log active smart bins.
+              </p>
             ) : (
               <div className="grid3">
                 {filteredBins.map((b) => {
@@ -385,34 +983,36 @@ export default function ExplorePage() {
                         </span>
                         <span
                           className={`tag ${
-                            b.status === "needs_pickup" || b.fill >= 80
+                            b.status === "needs_pickup" || (b.fill != null && b.fill >= 80)
                               ? "red"
-                              : b.fill >= 50
+                              : b.fill != null && b.fill >= 50
                                 ? "yellow"
                                 : ""
                           }`}
                         >
-                          <span className="mono-num">{b.fill}%</span> full
+                          <span className="mono-num">{formatFillLabel(b.fill)}</span>
                         </span>
                       </div>
-
                       <h3 style={{ marginTop: 10 }}>{b.name}</h3>
                       <p>{b.address}</p>
-
                       <div className="progress">
                         <span
                           style={{
-                            width: `${b.fill}%`,
+                            width: b.fill != null ? `${b.fill}%` : "0%",
                             background:
-                              b.fill >= 80 ? "#f43f5e" : b.fill >= 50 ? "#f59e0b" : "#10b981",
+                              b.fill != null
+                                ? b.fill >= 80
+                                  ? "#f43f5e"
+                                  : b.fill >= 50
+                                    ? "#f59e0b"
+                                    : "#10b981"
+                                : "#64748b",
                           }}
                         />
                       </div>
-
                       <div className="small" style={{ marginBottom: 14 }}>
                         {b.wasteTypes} · Updated by {b.updatedBy}
                       </div>
-
                       <div
                         style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
                         onClick={(e) => e.stopPropagation()}
@@ -438,32 +1038,20 @@ export default function ExplorePage() {
               </div>
             )}
           </div>
-        </div>
-      </Reveal>
-
-      {filteredCentres.length > 0 && (
-        <Reveal delayMs={60}>
-          <div className="section" style={{ paddingTop: 10 }}>
-            <h2>Collection point directory ({filteredCentres.length})</h2>
-
-            <div key={`centres-${filter}`} className="grid3 panel-switch">
-              {filteredCentres.map((c) => (
-                <InteractiveTiltCard className="card card-interactive" key={c.id}>
-                  <span className={`tag ${c.verified ? "" : "yellow"}`}>
-                    {c.verified ? "Verified" : "Unverified"}
-                  </span>
-
-                  <h3>{c.name}</h3>
-
-                  <p>{c.address}</p>
-
-                  <span className="small">{c.type}</span>
-                </InteractiveTiltCard>
-              ))}
-            </div>
-          </div>
         </Reveal>
       )}
+
+      <div className="gis-disclaimer-bar">
+        <strong>Data Transparency &amp; Verification Notice:</strong> Ward boundaries represent the
+        official Greater Bengaluru Authority (GBA) 2025 369-ward delimitation across 5 city
+        corporations (OpenCity / Bharatlas CC0-1.0) and are kept strictly separate from older BBMP
+        boundaries. Authorized recyclers are sourced live from the CPCB EPR E-Waste Portal
+        (51 Karnataka records; 50 geocoded via OSM Nominatim, 1 address-only). KSPCB collection
+        centres are kept distinct from CPCB recyclers and unverified listings; automated download of
+        the OpenCity KSPCB KML is currently blocked by Cloudflare Turnstile (HTTP 403) and requires
+        manual KML upload in the Admin Console. Operational bin counts and fill percentages start at
+        0 with zero fabricated telemetry.
+      </div>
     </div>
   );
 }

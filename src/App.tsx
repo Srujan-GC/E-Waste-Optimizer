@@ -6,6 +6,7 @@ import Footer from "@/components/Footer";
 import ToastHost from "@/components/ToastHost";
 import { EcosystemLoader, MOTION_EASE } from "@/components/MotionPrimitives";
 import { ScrollProgressBar } from "@/components/ScrollReveal";
+import { GoogleMapsProvider, useGoogleMapsStatus } from "@/components/GoogleMapsContext";
 import HomePage from "@/pages/HomePage";
 
 const InteractiveEwasteBackdrop = lazy(
@@ -22,10 +23,52 @@ const LoginPage = lazy(() => import("@/pages/LoginPage"));
 const RegisterPage = lazy(() => import("@/pages/RegisterPage"));
 const BrandPage = lazy(() => import("@/pages/BrandPage"));
 
+const ROUTE_TITLES: Record<string, string> = {
+  "/": "E-Waste Finder | Find. Recycle. Make a Difference.",
+  "/explore": "Explore Recycling Map | E-Waste Finder",
+  "/wards": "Bengaluru Wards | E-Waste Finder",
+  "/report": "Report E-Waste Bin | E-Waste Finder",
+  "/pickup": "Schedule Pickup | E-Waste Finder",
+  "/rewards": "Eco Rewards & Leaderboard | E-Waste Finder",
+  "/dashboard": "Data Dashboard | E-Waste Finder",
+  "/analytics": "Data Dashboard | E-Waste Finder",
+  "/admin": "Admin Console | E-Waste Finder",
+  "/login": "Sign In | E-Waste Finder",
+  "/register": "Create Account | E-Waste Finder",
+  "/brand": "Brand Identity | E-Waste Finder",
+};
+
+function QuotaWarningBanner() {
+  const { quotaExceeded } = useGoogleMapsStatus();
+  if (!quotaExceeded) return null;
+
+  return (
+    <div
+      role="status"
+      className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm"
+    >
+      <span>
+        Google Maps Platform quota reached. If you are the app owner, visit{" "}
+        <a
+          href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline font-semibold text-amber-950 hover:text-amber-800"
+        >
+          maps developer site
+        </a>{" "}
+        for instructions to update your account.
+      </span>
+    </div>
+  );
+}
+
 function AppShell() {
   const location = useLocation();
 
   useEffect(() => {
+    document.title =
+      ROUTE_TITLES[location.pathname] ?? "E-Waste Finder | Find. Recycle. Make a Difference.";
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
   }, [location.pathname]);
@@ -72,6 +115,7 @@ function AppShell() {
         <InteractiveEwasteBackdrop pathname={location.pathname} />
       </Suspense>
       <div className="app-content-layer">
+        <QuotaWarningBanner />
         <ScrollProgressBar />
         <Nav />
         <main>
@@ -86,7 +130,7 @@ function AppShell() {
               <Suspense
                 fallback={
                   <div className="container" style={{ padding: "84px 0" }}>
-                    <EcosystemLoader label="Loading view..." />
+                    <EcosystemLoader label="Loading E-Waste Finder…" />
                   </div>
                 }
               >
@@ -119,7 +163,9 @@ function AppShell() {
 export default function App() {
   return (
     <BrowserRouter>
-      <AppShell />
+      <GoogleMapsProvider>
+        <AppShell />
+      </GoogleMapsProvider>
     </BrowserRouter>
   );
 }

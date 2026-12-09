@@ -14,7 +14,7 @@
     <artifactId>ecoward-backend</artifactId>
     <version>1.0.0</version>
     <name>ecoward-backend</name>
-    <description>Spring Boot backend for EcoWard Bengaluru E-Waste Optimizer</description>
+    <description>Spring Boot backend for E-Waste Finder Bengaluru</description>
 
     <properties>
         <java.version>17</java.version>

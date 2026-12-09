@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import { CalendarDays, Camera, LogOut, MapPin, Trophy } from "lucide-react";
 import InteractiveDataDashboard from "@/components/InteractiveDataDashboard";
+import EcoWardLogo from "@/components/EcoWardLogo";
 import { AnimatedNumber, Reveal } from "@/components/ScrollReveal";
 import { InteractiveTiltCard, MOTION_SPRING } from "@/components/MotionPrimitives";
 import {
@@ -65,7 +66,7 @@ export default function DashboardPage() {
   function handleSignOut() {
     clearSession();
     setUser(null);
-    showToast("Signed out of your E-Waste Optimizer account.", "info");
+    showToast("Signed out of your E-Waste Finder account.", "info");
     navigate("/login");
   }
 
@@ -89,16 +90,19 @@ export default function DashboardPage() {
   return (
     <div className="container">
       <div className="pagehead theme-sky dashboard-header-row">
-        <div>
-          <span className="eyebrow sky">Interactive Data Dashboard</span>
-          <h1>
-            {user ? `E-Waste Telemetry & Overview` : "Bengaluru E-Waste Data Dashboard"}
-          </h1>
-          <p className="muted" style={{ margin: 0 }}>
-            {user
-              ? `${user.fullName} · ${user.email}${user.wardName ? ` · ${user.wardName}` : ""}`
-              : "Explore live ward fill analytics, waste stream splits, and dispatch readiness in real time."}
-          </p>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: 16 }}>
+          <EcoWardLogo size={42} variant="app-icon" />
+          <div>
+            <span className="eyebrow sky">E-Waste Finder · Interactive Data Dashboard</span>
+            <h1>
+              {user ? `E-Waste Finder Telemetry & Overview` : "E-Waste Finder Data Dashboard"}
+            </h1>
+            <p className="muted" style={{ margin: 0 }}>
+              {user
+                ? `${user.fullName} · ${user.email}${user.wardName ? ` · ${user.wardName}` : ""}`
+                : "Discover nearby e-waste recycling centres, report electronic waste, schedule pickups, and contribute to a cleaner Bengaluru."}
+            </p>
+          </div>
         </div>
 
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
@@ -277,12 +281,25 @@ export default function DashboardPage() {
                         </thead>
                         <tbody>
                           {userPickups.map((p) => (
-                            <tr key={p.id}>
+                            <tr key={String(p.id)}>
                               <td>
                                 <b>{p.wasteCategory}</b>
-                                <div className="small">{p.wardName}</div>
+                                <div className="small">
+                                  {p.wardName}
+                                  {p.corporation ? ` · ${p.corporation.replace(" City Corporation", "")}` : ""}
+                                </div>
+                                {p.lat != null && p.lng != null && (
+                                  <div className="small mono-num" style={{ color: "#a3e635" }}>
+                                    {p.lat.toFixed(4)}, {p.lng.toFixed(4)}
+                                  </div>
+                                )}
                               </td>
-                              <td className="mono-num">{p.preferredDate}</td>
+                              <td className="mono-num">
+                                <div>{p.preferredDate}</div>
+                                {p.preferredTimeSlot && (
+                                  <div className="small">{p.preferredTimeSlot.split(" · ")[0]}</div>
+                                )}
+                              </td>
                               <td>
                                 <span
                                   className={`tag ${

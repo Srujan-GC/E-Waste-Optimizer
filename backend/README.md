@@ -1,6 +1,6 @@
-# EcoWard Spring Boot Backend
+# E-Waste Finder Spring Boot Backend
 
-REST API backend for the EcoWard Bengaluru E-Waste Optimizer React frontend.
+REST API backend for the E-Waste Finder Bengaluru React frontend.
 
 ## Run locally
 Requires Java 17+ and Maven 3.9+:
