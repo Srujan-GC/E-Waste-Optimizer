@@ -13,15 +13,21 @@ import type {
   Ward,
 } from "@/lib/data";
 import { matchPointToGbaWard, runFacilityIngestion } from "@/lib/gisIngestion";
-import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
+import {
+  extractUserProfileFields,
+  mapAuthError,
+  type AppRole,
+} from "@/lib/authRules";
+import {
+  getSupabaseClient,
+  isSupabaseConfigured,
+  purgeLegacyLocalAuthStorage,
+} from "@/lib/supabase";
 
 const API_BASE =
   (import.meta.env.VITE_API_URL as string | undefined)?.trim().replace(/\/$/, "") || "";
 const isBackendConfigured = Boolean(API_BASE);
 
-const TOKEN_KEY = "ecoward_token";
-const USER_KEY = "ecoward_user";
-const ACCOUNTS_KEY = "ecoward_accounts_v2";
 const WARDS_CUSTOM_KEY = "ecoward_wards_custom_v3";
 const BINS_STORAGE_KEY = "ecoward_bins_v2";
 const CENTRES_STORAGE_KEY = "ecoward_centres_v3";
@@ -33,7 +39,7 @@ const PICKUPS_STORAGE_KEY = "ecoward_pickups_v2";
 export const AUTH_CHANGE_EVENT = "ecoward-auth-change";
 export const DATA_CHANGE_EVENT = "ecoward-data-change";
 
-export type UserRole = "RESIDENT" | "ADMIN";
+export type UserRole = AppRole;
 
 export type Stats = {
   wards: number;
@@ -49,13 +55,29 @@ export type LeaderboardEntry = {
   points: number;
 };
 
+export type RewardTransaction = {
+  id: string;
+  points: number;
+  reason: string;
+  verified: boolean;
+  createdAt: string;
+};
+
 export type AuthUser = {
-  id: number;
+  id: string | number;
   fullName: string;
   email: string;
+  avatarUrl?: string | null;
+  phoneNumber?: string;
   wardName?: string;
+  wardNumber?: number | null;
+  corporation?: string | null;
   points: number;
   role: UserRole;
+  emailVerified?: boolean;
+  provider?: string;
+  createdAt?: string;
+  updatedAt?: string;
   reportsCount?: number;
   pickupsCount?: number;
 };
@@ -63,18 +85,7 @@ export type AuthUser = {
 export type AuthResponse = {
   token: string;
   user: AuthUser;
-};
-
-type AccountRecord = {
-  id: number;
-  fullName: string;
-  email: string;
-  password: string;
-  wardName: string;
-  points: number;
-  role: UserRole;
-  reportsCount: number;
-  pickupsCount: number;
+  requiresEmailVerification?: boolean;
 };
 
 // In-memory cache for large GeoJSON GBA ward dataset (avoids overflowing 5MB localStorage quota)
@@ -84,113 +95,54 @@ let kspcbCentresCache: Centre[] | null = null;
 let realBinsCache: EwasteBin[] | null = null;
 let auditLogsCache: DataImportLog[] | null = null;
 
+// In-memory authenticated user snapshot (never stored in localStorage)
+let memoryAuthUser: AuthUser | null = null;
+let memoryAccessToken: string | null = null;
+
+// Clean any legacy plaintext auth keys on module load
+purgeLegacyLocalAuthStorage();
+
 export function isLiveBackendEnabled(): boolean {
   return isBackendConfigured || isSupabaseConfigured();
 }
 
-function getStorage(rememberMe = true): Storage {
-  return rememberMe ? localStorage : sessionStorage;
-}
-
 export function getToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY);
+  return memoryAccessToken;
 }
 
 export function getStoredUser(): AuthUser | null {
-  const raw = localStorage.getItem(USER_KEY) || sessionStorage.getItem(USER_KEY);
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw) as AuthUser;
-  } catch {
-    return null;
+  return memoryAuthUser;
+}
+
+export function setMemoryAuthState(user: AuthUser | null, token: string | null = null): void {
+  memoryAuthUser = user;
+  memoryAccessToken = token;
+  purgeLegacyLocalAuthStorage();
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
   }
 }
 
-export function saveSession(auth: AuthResponse, rememberMe = true): void {
-  localStorage.removeItem(TOKEN_KEY);
-  localStorage.removeItem(USER_KEY);
-  sessionStorage.removeItem(TOKEN_KEY);
-  sessionStorage.removeItem(USER_KEY);
-
-  const storage = getStorage(rememberMe);
-  storage.setItem(TOKEN_KEY, auth.token);
-  storage.setItem(USER_KEY, JSON.stringify(auth.user));
-  window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
-}
-
-export function clearSession(): void {
-  localStorage.removeItem(TOKEN_KEY);
-  localStorage.removeItem(USER_KEY);
-  sessionStorage.removeItem(TOKEN_KEY);
-  sessionStorage.removeItem(USER_KEY);
-  window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
-}
-
-function loadAccounts(): AccountRecord[] {
-  try {
-    const raw = localStorage.getItem(ACCOUNTS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as AccountRecord[];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
+export async function clearSession(): Promise<void> {
+  memoryAuthUser = null;
+  memoryAccessToken = null;
+  purgeLegacyLocalAuthStorage();
+  const sb = getSupabaseClient();
+  if (sb) {
+    try {
+      await sb.auth.signOut({ scope: "local" });
+    } catch {
+      // continue cleanup
+    }
   }
-}
-
-function saveAccounts(accounts: AccountRecord[]): void {
-  localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
-}
-
-function syncCurrentSessionFromAccount(account: AccountRecord) {
-  const current = getStoredUser();
-  if (!current || current.email.toLowerCase() !== account.email.toLowerCase()) return;
-  const updated: AuthUser = {
-    id: account.id,
-    fullName: account.fullName,
-    email: account.email,
-    wardName: account.wardName,
-    points: account.points,
-    role: account.role,
-    reportsCount: account.reportsCount,
-    pickupsCount: account.pickupsCount,
-  };
-  const storage = localStorage.getItem(TOKEN_KEY) ? localStorage : sessionStorage;
-  storage.setItem(USER_KEY, JSON.stringify(updated));
-  window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
-}
-
-function awardPointsToEmail(email: string | undefined, deltaPoints: number) {
-  if (!email || deltaPoints === 0) return;
-  const accounts = loadAccounts();
-  let modified: AccountRecord | null = null;
-  const next = accounts.map((acc) => {
-    if (acc.email.toLowerCase() !== email.toLowerCase()) return acc;
-    modified = { ...acc, points: Math.max(0, acc.points + deltaPoints) };
-    return modified;
-  });
-  saveAccounts(next);
-  if (modified) syncCurrentSessionFromAccount(modified);
-}
-
-function incrementAccountActivity(
-  email: string | undefined,
-  deltaReports: number,
-  deltaPickups: number
-) {
-  if (!email) return;
-  const accounts = loadAccounts();
-  let modified: AccountRecord | null = null;
-  const next = accounts.map((acc) => {
-    if (acc.email.toLowerCase() !== email.toLowerCase()) return acc;
-    modified = {
-      ...acc,
-      reportsCount: acc.reportsCount + deltaReports,
-      pickupsCount: acc.pickupsCount + deltaPickups,
-    };
-    return modified;
-  });
-  saveAccounts(next);
-  if (modified) syncCurrentSessionFromAccount(modified);
+  try {
+    await fetch("/api/auth/logout", { method: "POST" });
+  } catch {
+    // non-fatal if static preview
+  }
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(AUTH_CHANGE_EVENT));
+  }
 }
 
 function loadLocalList<T>(key: string): T[] {
@@ -942,25 +894,95 @@ export async function fetchStats(): Promise<Stats> {
 }
 
 export async function fetchLeaderboard(): Promise<LeaderboardEntry[]> {
-  if (!isBackendConfigured) {
-    return loadAccounts()
-      .filter((a) => a.role === "RESIDENT")
-      .sort((a, b) => b.points - a.points)
-      .slice(0, 10)
-      .map((a) => ({
-        resident: a.fullName,
-        ward: a.wardName || "Bengaluru",
-        points: a.points,
-      }));
+  if (isBackendConfigured) {
+    return apiFetch<LeaderboardEntry[]>("/rewards/leaderboard");
   }
-  return apiFetch<LeaderboardEntry[]>("/rewards/leaderboard");
+  const sb = getSupabaseClient();
+  if (sb) {
+    try {
+      const { data, error } = await sb
+        .from("community_leaderboard")
+        .select("resident, ward, points")
+        .order("points", { ascending: false })
+        .limit(20);
+      if (!error && data) {
+        return data.map((row: Record<string, unknown>) => ({
+          resident: String(row.resident || "Bengaluru Resident"),
+          ward: String(row.ward || "Bengaluru"),
+          points: Number(row.points || 0),
+        }));
+      }
+    } catch {
+      // return empty if view unavailable yet
+    }
+  }
+  return [];
+}
+
+export async function fetchUserRewards(): Promise<RewardTransaction[]> {
+  const sb = getSupabaseClient();
+  if (!sb) return [];
+  try {
+    const { data: userRes } = await sb.auth.getUser();
+    if (!userRes.user) return [];
+    const { data, error } = await sb
+      .from("rewards")
+      .select("id, points, reason, verified, created_at")
+      .eq("user_id", userRes.user.id)
+      .order("created_at", { ascending: false });
+    if (error || !data) return [];
+    return data.map((r: Record<string, unknown>) => ({
+      id: String(r.id),
+      points: Number(r.points || 0),
+      reason: String(r.reason || "Eco contribution"),
+      verified: Boolean(r.verified),
+      createdAt: String(r.created_at || new Date().toISOString()),
+    }));
+  } catch {
+    return [];
+  }
 }
 
 // ---------- REPORTS ----------
 
 export async function fetchReports(): Promise<BinReport[]> {
-  if (!isBackendConfigured) return loadLocalList<BinReport>(REPORTS_STORAGE_KEY);
-  return apiFetch<BinReport[]>("/admin/reports");
+  if (isBackendConfigured) {
+    return apiFetch<BinReport[]>("/admin/reports");
+  }
+  const localReports = loadLocalList<BinReport>(REPORTS_STORAGE_KEY);
+  const sb = getSupabaseClient();
+  if (sb) {
+    try {
+      const { data: sessionData } = await sb.auth.getSession();
+      if (sessionData.session) {
+        const { data, error } = await sb
+          .from("bin_reports")
+          .select("*")
+          .order("created_at", { ascending: false });
+        if (!error && data) {
+          const remote: BinReport[] = data.map((row: Record<string, unknown>) => ({
+            id: String(row.id),
+            userId: row.user_id ? String(row.user_id) : null,
+            binId: row.bin_id ? String(row.bin_id) : null,
+            wardName: String(row.ward_name || ""),
+            binLocation: String(row.bin_location || ""),
+            reportedFill: Number(row.reported_fill ?? 0),
+            wasteType: String(row.waste_type || "Mixed e-waste"),
+            notes: row.notes ? String(row.notes) : "",
+            photoDataUrl: row.photo_url ? String(row.photo_url) : null,
+            reporterEmail: row.reporter_email ? String(row.reporter_email) : undefined,
+            reviewStatus: (row.review_status as BinReport["reviewStatus"]) || "pending",
+            createdAt: String(row.created_at || new Date().toISOString()),
+          }));
+          const seen = new Set(remote.map((r) => String(r.id)));
+          return [...remote, ...localReports.filter((l) => !seen.has(String(l.id)))];
+        }
+      }
+    } catch {
+      // fall through cleanly
+    }
+  }
+  return localReports;
 }
 
 function readFileAsDataUrl(file: File): Promise<string | null> {
@@ -980,7 +1002,7 @@ export async function submitBinReport(formData: FormData): Promise<string> {
 
   if (!isBackendConfigured) {
     const rawBinId = formData.get("binId");
-    const binId = rawBinId ? Number(rawBinId) : null;
+    const binId = rawBinId ? String(rawBinId) : null;
     const wardName = String(formData.get("wardName") || "").trim();
     const binLocation = String(formData.get("binLocation") || "").trim();
     const reportedFill = Number(formData.get("reportedFill") || 50);
@@ -995,6 +1017,7 @@ export async function submitBinReport(formData: FormData): Promise<string> {
     const existing = loadLocalList<BinReport>(REPORTS_STORAGE_KEY);
     const created: BinReport = {
       id: Date.now(),
+      userId: currentUser ? String(currentUser.id) : null,
       binId,
       wardName,
       binLocation,
@@ -1006,11 +1029,38 @@ export async function submitBinReport(formData: FormData): Promise<string> {
       reviewStatus: "pending",
       createdAt: new Date().toISOString(),
     };
+
+    const sb = getSupabaseClient();
+    if (sb) {
+      const { data: userRes } = await sb.auth.getUser();
+      if (userRes.user) {
+        const { data: inserted, error } = await sb
+          .from("bin_reports")
+          .insert({
+            user_id: userRes.user.id,
+            reporter_email: currentUser?.email || userRes.user.email,
+            bin_id: binId,
+            ward_name: wardName,
+            bin_location: binLocation,
+            reported_fill: reportedFill,
+            waste_type: wasteType,
+            photo_url: photoDataUrl,
+            notes,
+            review_status: "pending",
+          })
+          .select("id")
+          .single();
+        if (!error && inserted?.id) {
+          created.id = String(inserted.id);
+        }
+      }
+    }
+
     saveLocalList(REPORTS_STORAGE_KEY, [created, ...existing]);
 
     if (binId) {
       const binsList = loadLocalList<EwasteBin>(BINS_STORAGE_KEY).map((b) =>
-        b.id === binId
+        String(b.id) === String(binId)
           ? {
               ...b,
               fill: reportedFill,
@@ -1023,7 +1073,6 @@ export async function submitBinReport(formData: FormData): Promise<string> {
       saveLocalList(BINS_STORAGE_KEY, binsList);
     }
 
-    incrementAccountActivity(currentUser?.email, 1, 0);
     return "Report submitted and saved. It is now visible to the Admin team.";
   }
 
@@ -1035,21 +1084,29 @@ export async function submitBinReport(formData: FormData): Promise<string> {
 }
 
 export async function updateReportStatus(
-  reportId: number,
+  reportId: number | string,
   reviewStatus: BinReport["reviewStatus"],
   applyToBin = false
 ): Promise<BinReport[]> {
   if (!isBackendConfigured) {
-    const reports = loadLocalList<BinReport>(REPORTS_STORAGE_KEY);
-    const target = reports.find((r) => r.id === reportId);
-    const wasAlreadyVerified = target?.reviewStatus === "verified";
+    const reports = await fetchReports();
+    const target = reports.find((r) => String(r.id) === String(reportId));
 
-    const next = reports.map((r) => (r.id === reportId ? { ...r, reviewStatus } : r));
-    saveLocalList(REPORTS_STORAGE_KEY, next);
-
-    if (reviewStatus === "verified" && !wasAlreadyVerified) {
-      awardPointsToEmail(target?.reporterEmail, 50);
+    const sb = getSupabaseClient();
+    if (sb && typeof reportId === "string" && reportId.includes("-")) {
+      const { error } = await sb.rpc("admin_verify_report_and_award", {
+        p_report_id: reportId,
+        p_review_status: reviewStatus,
+      });
+      if (error) {
+        throw new Error(error.message || "Only administrators can verify reports.");
+      }
     }
+
+    const next = loadLocalList<BinReport>(REPORTS_STORAGE_KEY).map((r) =>
+      String(r.id) === String(reportId) ? { ...r, reviewStatus } : r
+    );
+    saveLocalList(REPORTS_STORAGE_KEY, next);
 
     if (applyToBin && target?.binId) {
       await updateBin(target.binId, {
@@ -1058,7 +1115,7 @@ export async function updateReportStatus(
         updatedBy: "Admin (verified report)",
       });
     }
-    return next;
+    return fetchReports();
   }
   await apiFetch<BinReport>(`/admin/reports/${reportId}`, {
     method: "PATCH",
@@ -1227,7 +1284,6 @@ export async function submitPickupRequest(payload: PickupPayload): Promise<strin
     }
 
     saveLocalList(PICKUPS_STORAGE_KEY, [created, ...existing]);
-    incrementAccountActivity(currentUser?.email, 0, 1);
     return "Pickup request confirmed and saved. Track your booking status on your dashboard.";
   }
 
@@ -1253,9 +1309,6 @@ export async function updatePickupStatus(
 ): Promise<PickupBooking[]> {
   if (!isBackendConfigured) {
     const pickups = loadLocalList<PickupBooking>(PICKUPS_STORAGE_KEY);
-    const target = pickups.find((p) => String(p.id) === String(pickupId));
-    const wasCompleted = target?.status === "completed";
-
     const next = pickups.map((p) =>
       String(p.id) === String(pickupId) ? { ...p, status } : p
     );
@@ -1263,17 +1316,15 @@ export async function updatePickupStatus(
 
     const sb = getSupabaseClient();
     if (sb && typeof pickupId === "string" && pickupId.includes("-")) {
-      try {
-        await sb.from("pickup_requests").update({ status }).eq("id", pickupId);
-      } catch {
-        // Local update preserved cleanly
+      const { error } = await sb.rpc("admin_update_pickup_and_award", {
+        p_pickup_id: pickupId,
+        p_status: status,
+      });
+      if (error) {
+        throw new Error(error.message || "Only administrators can update pickup status.");
       }
     }
-
-    if (status === "completed" && !wasCompleted) {
-      awardPointsToEmail(target?.userEmail, 100);
-    }
-    return next;
+    return fetchPickups();
   }
   await apiFetch<PickupBooking>(`/admin/pickups/${pickupId}`, {
     method: "PATCH",
@@ -1283,172 +1334,217 @@ export async function updatePickupStatus(
   return fetchPickups();
 }
 
-// ---------- AUTHENTICATION & ADMIN SETUP ----------
+// ---------- SUPABASE AUTHENTICATION & PROFILE SYNC ----------
 
-export async function hasAdminAccount(): Promise<boolean> {
-  if (!isBackendConfigured) {
-    return loadAccounts().some((a) => a.role === "ADMIN");
-  }
-  try {
-    const res = await apiFetch<{ exists: boolean }>("/auth/admin-exists");
-    return res.exists;
-  } catch {
-    return true;
-  }
+async function fetchProfileRow(userId: string): Promise<Record<string, unknown> | null> {
+  const sb = getSupabaseClient();
+  if (!sb) return null;
+  const { data, error } = await sb
+    .from("profiles")
+    .select("*")
+    .eq("id", userId)
+    .maybeSingle();
+  if (error || !data) return null;
+  return data as Record<string, unknown>;
 }
 
-export async function setupFirstAdmin(
-  fullName: string,
-  email: string,
-  password: string,
-  wardName = "Bengaluru Central City Corporation"
-): Promise<AuthResponse> {
-  const normalizedEmail = email.trim().toLowerCase();
-  if (!isBackendConfigured) {
-    const accounts = loadAccounts();
-    if (accounts.some((a) => a.role === "ADMIN")) {
-      throw new Error("An admin account already exists. Please sign in.");
-    }
-    if (accounts.some((a) => a.email.toLowerCase() === normalizedEmail)) {
-      throw new Error("An account with this email already exists.");
-    }
-    const created: AccountRecord = {
-      id: Date.now(),
-      fullName: fullName.trim(),
-      email: normalizedEmail,
-      password,
-      wardName,
-      points: 0,
-      role: "ADMIN",
-      reportsCount: 0,
-      pickupsCount: 0,
-    };
-    saveAccounts([...accounts, created]);
-    const auth: AuthResponse = {
-      token: `token-${created.id}-${Date.now()}`,
-      user: {
-        id: created.id,
-        fullName: created.fullName,
-        email: created.email,
-        wardName: created.wardName,
+export async function ensureSupabaseProfile(authUser: {
+  id: string;
+  email?: string | null;
+  email_confirmed_at?: string | null;
+  created_at?: string | null;
+  app_metadata?: Record<string, unknown> | null;
+  user_metadata?: Record<string, unknown> | null;
+}): Promise<AuthUser> {
+  const sb = getSupabaseClient();
+  let profileRow = await fetchProfileRow(authUser.id);
+
+  // Backfill profile if trigger hasn't inserted yet (only permits RESIDENT role, enforced by RLS)
+  if (!profileRow && sb) {
+    const meta = authUser.user_metadata ?? {};
+    const derivedName = String(
+      meta.full_name || meta.name || (authUser.email ? authUser.email.split("@")[0] : "Bengaluru Resident")
+    ).trim();
+    const derivedAvatar =
+      typeof (meta.avatar_url ?? meta.picture) === "string"
+        ? String(meta.avatar_url ?? meta.picture)
+        : null;
+    await sb.from("profiles").upsert(
+      {
+        id: authUser.id,
+        email: (authUser.email || "").toLowerCase(),
+        full_name: derivedName,
+        avatar_url: derivedAvatar,
+        ward_name: meta.ward_name ? String(meta.ward_name) : "Bengaluru",
+        role: "RESIDENT",
         points: 0,
-        role: "ADMIN",
-        reportsCount: 0,
-        pickupsCount: 0,
       },
-    };
-    saveSession(auth, true);
-    return auth;
+      { onConflict: "id", ignoreDuplicates: true }
+    );
+    profileRow = await fetchProfileRow(authUser.id);
   }
-  const auth = await apiFetch<AuthResponse>("/auth/setup-admin", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ fullName, email: normalizedEmail, password, wardName }),
-  });
-  saveSession(auth, true);
-  return auth;
+
+  const normalized = extractUserProfileFields(authUser, profileRow);
+  return {
+    id: normalized.id,
+    fullName: normalized.fullName,
+    email: normalized.email,
+    avatarUrl: normalized.avatarUrl,
+    phoneNumber: normalized.phoneNumber,
+    wardName: normalized.wardName,
+    wardNumber: normalized.wardNumber,
+    corporation: normalized.corporation,
+    points: normalized.points,
+    role: normalized.role,
+    emailVerified: normalized.emailVerified,
+    provider: normalized.provider,
+    createdAt: normalized.createdAt,
+    updatedAt: normalized.updatedAt,
+  };
 }
 
 export async function loginResident(
   email: string,
-  password: string,
-  rememberMe = true
+  password: string
 ): Promise<AuthResponse> {
   const normalizedEmail = email.trim().toLowerCase();
-  if (!isBackendConfigured) {
-    const accounts = loadAccounts();
-    const match = accounts.find((a) => a.email.toLowerCase() === normalizedEmail);
-    if (!match || match.password !== password) {
-      throw new Error("Invalid email or password.");
-    }
-    const auth: AuthResponse = {
-      token: `token-${match.id}-${Date.now()}`,
-      user: {
-        id: match.id,
-        fullName: match.fullName,
-        email: match.email,
-        wardName: match.wardName,
-        points: match.points,
-        role: match.role,
-        reportsCount: match.reportsCount,
-        pickupsCount: match.pickupsCount,
-      },
-    };
-    saveSession(auth, rememberMe);
+  if (isBackendConfigured) {
+    const auth = await apiFetch<AuthResponse>("/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: normalizedEmail, password }),
+    });
+    setMemoryAuthState(auth.user, auth.token);
     return auth;
   }
-  const auth = await apiFetch<AuthResponse>("/auth/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email: normalizedEmail, password }),
+
+  const sb = getSupabaseClient();
+  if (!sb) {
+    throw new Error(
+      "Supabase authentication is not configured yet. Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY to connect."
+    );
+  }
+
+  const { data, error } = await sb.auth.signInWithPassword({
+    email: normalizedEmail,
+    password,
   });
-  saveSession(auth, rememberMe);
-  return auth;
+
+  if (error || !data.user || !data.session) {
+    throw new Error(mapAuthError(error?.message || "Invalid login credentials").message);
+  }
+
+  const user = await ensureSupabaseProfile(data.user);
+  setMemoryAuthState(user, data.session.access_token);
+  return { token: data.session.access_token, user };
 }
 
 export async function registerResident(
   fullName: string,
   email: string,
   password: string,
-  wardName = ""
+  wardName = "Bengaluru",
+  corporation?: string | null
 ): Promise<AuthResponse> {
   const normalizedEmail = email.trim().toLowerCase();
-  if (!isBackendConfigured) {
-    const accounts = loadAccounts();
-    if (accounts.some((a) => a.email.toLowerCase() === normalizedEmail)) {
-      throw new Error("An account with this email already exists.");
-    }
-    const created: AccountRecord = {
-      id: Date.now(),
-      fullName: fullName.trim(),
-      email: normalizedEmail,
-      password,
-      wardName: wardName.trim() || "Bengaluru",
-      points: 0,
-      role: "RESIDENT",
-      reportsCount: 0,
-      pickupsCount: 0,
-    };
-    saveAccounts([...accounts, created]);
-    const auth: AuthResponse = {
-      token: `token-${created.id}-${Date.now()}`,
-      user: {
-        id: created.id,
-        fullName: created.fullName,
-        email: created.email,
-        wardName: created.wardName,
-        points: 0,
-        role: "RESIDENT",
-        reportsCount: 0,
-        pickupsCount: 0,
-      },
-    };
-    saveSession(auth, true);
+  if (isBackendConfigured) {
+    const auth = await apiFetch<AuthResponse>("/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        fullName,
+        email: normalizedEmail,
+        password,
+        wardName: wardName.trim() || "Bengaluru",
+      }),
+    });
+    setMemoryAuthState(auth.user, auth.token);
     return auth;
   }
-  const auth = await apiFetch<AuthResponse>("/auth/register", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      fullName,
-      email: normalizedEmail,
-      password,
-      wardName: wardName.trim() || "Bengaluru",
-    }),
+
+  const sb = getSupabaseClient();
+  if (!sb) {
+    throw new Error(
+      "Supabase authentication is not configured yet. Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY to connect."
+    );
+  }
+
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const { data, error } = await sb.auth.signUp({
+    email: normalizedEmail,
+    password,
+    options: {
+      emailRedirectTo: `${origin}/auth/callback?next=/dashboard`,
+      data: {
+        full_name: fullName.trim(),
+        ward_name: wardName.trim() || "Bengaluru",
+        corporation: corporation || null,
+      },
+    },
   });
-  saveSession(auth, true);
-  return auth;
+
+  if (error) {
+    throw new Error(mapAuthError(error.message).message);
+  }
+
+  // Supabase returns empty identities array if user already exists and email confirmation is enabled
+  if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+    throw new Error("An account with this email already exists. Please sign in or reset your password.");
+  }
+
+  if (!data.user) {
+    throw new Error("Could not complete registration. Please try again.");
+  }
+
+  if (!data.session) {
+    return {
+      token: "",
+      requiresEmailVerification: true,
+      user: {
+        id: data.user.id,
+        fullName: fullName.trim(),
+        email: normalizedEmail,
+        wardName: wardName.trim() || "Bengaluru",
+        corporation: corporation || null,
+        points: 0,
+        role: "RESIDENT",
+        emailVerified: false,
+      },
+    };
+  }
+
+  const user = await ensureSupabaseProfile(data.user);
+  setMemoryAuthState(user, data.session.access_token);
+  return { token: data.session.access_token, user, requiresEmailVerification: false };
 }
 
 export async function fetchCurrentUser(): Promise<AuthUser | null> {
-  if (!getToken()) return null;
-  if (!isBackendConfigured) return getStoredUser();
+  if (isBackendConfigured && memoryAccessToken) {
+    try {
+      const user = await apiFetch<AuthUser>("/auth/me");
+      setMemoryAuthState(user, memoryAccessToken);
+      return user;
+    } catch {
+      return memoryAuthUser;
+    }
+  }
+
+  const sb = getSupabaseClient();
+  if (!sb) return null;
+
   try {
-    const user = await apiFetch<AuthUser>("/auth/me");
-    const storage = localStorage.getItem(TOKEN_KEY) ? localStorage : sessionStorage;
-    storage.setItem(USER_KEY, JSON.stringify(user));
-    return user;
+    const [{ data: sessionData }, { data: userData, error }] = await Promise.all([
+      sb.auth.getSession(),
+      sb.auth.getUser(),
+    ]);
+    if (error || !userData.user || !sessionData.session) {
+      setMemoryAuthState(null, null);
+      return null;
+    }
+    const profileUser = await ensureSupabaseProfile(userData.user);
+    setMemoryAuthState(profileUser, sessionData.session.access_token);
+    return profileUser;
   } catch {
-    return getStoredUser();
+    return null;
   }
 }

@@ -1,37 +1,38 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { Award, Cpu, Medal, Trophy } from "lucide-react";
+import { useAuth } from "@/components/AuthContext";
 import { AnimatedNumber, Reveal } from "@/components/ScrollReveal";
 import { InteractiveTiltCard, MOTION_EASE } from "@/components/MotionPrimitives";
 import {
-  AUTH_CHANGE_EVENT,
   DATA_CHANGE_EVENT,
   fetchLeaderboard,
-  getStoredUser,
+  fetchUserRewards,
   type LeaderboardEntry,
+  type RewardTransaction,
 } from "@/lib/api";
 
 export default function RewardsPage() {
+  const { user: currentUser } = useAuth();
   const [people, setPeople] = useState<LeaderboardEntry[]>([]);
-  const [currentUser, setCurrentUser] = useState(() => getStoredUser());
+  const [transactions, setTransactions] = useState<RewardTransaction[]>([]);
 
   useEffect(() => {
     let active = true;
     const load = () => {
-      setCurrentUser(getStoredUser());
-      fetchLeaderboard().then((data) => {
-        if (active) setPeople(data);
+      Promise.all([fetchLeaderboard(), fetchUserRewards()]).then(([board, tx]) => {
+        if (!active) return;
+        setPeople(board);
+        setTransactions(tx);
       });
     };
     load();
-    window.addEventListener(AUTH_CHANGE_EVENT, load);
     window.addEventListener(DATA_CHANGE_EVENT, load);
     return () => {
       active = false;
-      window.removeEventListener(AUTH_CHANGE_EVENT, load);
       window.removeEventListener(DATA_CHANGE_EVENT, load);
     };
-  }, []);
+  }, [currentUser?.id]);
 
   const points = currentUser?.points ?? 0;
   const level = Math.floor(points / 100) + 1;
@@ -136,14 +137,52 @@ export default function RewardsPage() {
         </section>
       </Reveal>
 
+      {transactions.length > 0 && (
+        <Reveal delayMs={40}>
+          <section className="section" style={{ paddingTop: 32, paddingBottom: 0 }}>
+            <h2>My verified reward history</h2>
+            <div className="card" style={{ overflowX: "auto" }}>
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Activity</th>
+                    <th>Points</th>
+                    <th>Date</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {transactions.map((t) => (
+                    <tr key={t.id}>
+                      <td>
+                        <b>{t.reason}</b>
+                      </td>
+                      <td className="mono-num" style={{ color: "#a3e635", fontWeight: 800 }}>
+                        +{t.points} pts
+                      </td>
+                      <td className="small">
+                        {new Date(t.createdAt).toLocaleDateString("en-IN", {
+                          day: "2-digit",
+                          month: "short",
+                          year: "numeric",
+                        })}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </Reveal>
+      )}
+
       <Reveal delayMs={70}>
         <section className="section" style={{ paddingTop: 40 }}>
           <h2>Community leaderboard</h2>
           <div className="card" style={{ overflowX: "auto" }}>
             {people.length === 0 ? (
               <p className="muted" style={{ margin: 0 }}>
-                No resident points recorded yet. Create an account, report bin levels, or book a
-                pickup to appear on the leaderboard.
+                No resident points recorded yet. Verified bin reports (+50 pts) and completed
+                pickups (+100 pts) appear on the live community leaderboard.
               </p>
             ) : (
               <table className="table">

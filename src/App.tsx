@@ -4,6 +4,8 @@ import { AnimatePresence, MotionConfig, motion } from "framer-motion";
 import Nav from "@/components/Nav";
 import Footer from "@/components/Footer";
 import ToastHost from "@/components/ToastHost";
+import { AuthProvider } from "@/components/AuthContext";
+import { ProtectedRoute, PublicOnlyRoute } from "@/components/ProtectedRoute";
 import { EcosystemLoader, MOTION_EASE } from "@/components/MotionPrimitives";
 import { ScrollProgressBar } from "@/components/ScrollReveal";
 import { GoogleMapsProvider, useGoogleMapsStatus } from "@/components/GoogleMapsContext";
@@ -21,6 +23,10 @@ const DashboardPage = lazy(() => import("@/pages/DashboardPage"));
 const AdminPage = lazy(() => import("@/pages/AdminPage"));
 const LoginPage = lazy(() => import("@/pages/LoginPage"));
 const RegisterPage = lazy(() => import("@/pages/RegisterPage"));
+const AuthCallbackPage = lazy(() => import("@/pages/AuthCallbackPage"));
+const ResetPasswordPage = lazy(() => import("@/pages/ResetPasswordPage"));
+const ProfilePage = lazy(() => import("@/pages/ProfilePage"));
+const MyPickupsPage = lazy(() => import("@/pages/MyPickupsPage"));
 const BrandPage = lazy(() => import("@/pages/BrandPage"));
 
 const ROUTE_TITLES: Record<string, string> = {
@@ -29,12 +35,16 @@ const ROUTE_TITLES: Record<string, string> = {
   "/wards": "Bengaluru Wards | E-Waste Finder",
   "/report": "Report E-Waste Bin | E-Waste Finder",
   "/pickup": "Schedule Pickup | E-Waste Finder",
+  "/my-pickups": "My Pickups | E-Waste Finder",
   "/rewards": "Eco Rewards & Leaderboard | E-Waste Finder",
   "/dashboard": "Data Dashboard | E-Waste Finder",
   "/analytics": "Data Dashboard | E-Waste Finder",
+  "/profile": "My Profile & Account | E-Waste Finder",
   "/admin": "Admin Console | E-Waste Finder",
   "/login": "Sign In | E-Waste Finder",
   "/register": "Create Account | E-Waste Finder",
+  "/auth/callback": "Completing Sign-In | E-Waste Finder",
+  "/reset-password": "Reset Password | E-Waste Finder",
   "/brand": "Brand Identity | E-Waste Finder",
 };
 
@@ -140,13 +150,75 @@ function AppShell() {
                   <Route path="/wards" element={<WardsPage />} />
                   <Route path="/report" element={<ReportPage />} />
                   <Route path="/pickup" element={<PickupPage />} />
-                  <Route path="/rewards" element={<RewardsPage />} />
-                  <Route path="/dashboard" element={<DashboardPage />} />
-                  <Route path="/analytics" element={<DashboardPage />} />
-                  <Route path="/admin" element={<AdminPage />} />
-                  <Route path="/login" element={<LoginPage />} />
-                  <Route path="/register" element={<RegisterPage />} />
                   <Route path="/brand" element={<BrandPage />} />
+
+                  <Route
+                    path="/rewards"
+                    element={
+                      <ProtectedRoute>
+                        <RewardsPage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/dashboard"
+                    element={
+                      <ProtectedRoute>
+                        <DashboardPage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/analytics"
+                    element={
+                      <ProtectedRoute>
+                        <DashboardPage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/profile"
+                    element={
+                      <ProtectedRoute>
+                        <ProfilePage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/my-pickups"
+                    element={
+                      <ProtectedRoute>
+                        <MyPickupsPage />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/admin"
+                    element={
+                      <ProtectedRoute requireRole="ADMIN">
+                        <AdminPage />
+                      </ProtectedRoute>
+                    }
+                  />
+
+                  <Route
+                    path="/login"
+                    element={
+                      <PublicOnlyRoute>
+                        <LoginPage />
+                      </PublicOnlyRoute>
+                    }
+                  />
+                  <Route
+                    path="/register"
+                    element={
+                      <PublicOnlyRoute>
+                        <RegisterPage />
+                      </PublicOnlyRoute>
+                    }
+                  />
+                  <Route path="/auth/callback" element={<AuthCallbackPage />} />
+                  <Route path="/reset-password" element={<ResetPasswordPage />} />
                   <Route path="*" element={<HomePage />} />
                 </Routes>
               </Suspense>
@@ -163,9 +235,11 @@ function AppShell() {
 export default function App() {
   return (
     <BrowserRouter>
-      <GoogleMapsProvider>
-        <AppShell />
-      </GoogleMapsProvider>
+      <AuthProvider>
+        <GoogleMapsProvider>
+          <AppShell />
+        </GoogleMapsProvider>
+      </AuthProvider>
     </BrowserRouter>
   );
 }

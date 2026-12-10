@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Building2,
   CheckCircle2,
@@ -14,10 +14,9 @@ import {
   Truck,
 } from "lucide-react";
 import MapLoader from "@/components/MapLoader";
+import { useAuth } from "@/components/AuthContext";
 import {
-  AUTH_CHANGE_EVENT,
   DATA_CHANGE_EVENT,
-  clearSession,
   createBin,
   createCentre,
   createWard,
@@ -34,16 +33,11 @@ import {
   fetchRecyclers,
   fetchReports,
   fetchWards,
-  getStoredUser,
-  hasAdminAccount,
   importGisDataset,
-  loginResident,
-  setupFirstAdmin,
   toggleCentreVerified,
   updateBin,
   updatePickupStatus,
   updateReportStatus,
-  type AuthUser,
 } from "@/lib/api";
 import {
   type BinReport,
@@ -67,21 +61,9 @@ type ReportFilter = "all" | "pending" | "verified" | "resolved";
 type PickupFilter = "all" | PickupStatus;
 
 export default function AdminPage() {
-  const [user, setUser] = useState<AuthUser | null>(() => getStoredUser());
-  const [adminExists, setAdminExists] = useState<boolean | null>(null);
+  const navigate = useNavigate();
+  const { user, signOut } = useAuth();
   const [activeTab, setActiveTab] = useState<AdminTab>("map");
-
-  // Gate login / first-run admin setup state
-  const [setupName, setSetupName] = useState("");
-  const [setupEmail, setSetupEmail] = useState("");
-  const [setupPassword, setSetupPassword] = useState("");
-  const [setupConfirmPassword, setSetupConfirmPassword] = useState("");
-  const [setupWard, setSetupWard] = useState("Bengaluru Central");
-
-  const [adminEmail, setAdminEmail] = useState("");
-  const [adminPassword, setAdminPassword] = useState("");
-  const [authError, setAuthError] = useState("");
-  const [authBusy, setAuthBusy] = useState(false);
 
   // Operational state
   const [bins, setBins] = useState<EwasteBin[]>([]);
@@ -175,8 +157,7 @@ export default function AdminPage() {
         fetchReports(),
         fetchPickups(),
         fetchWards(),
-        hasAdminAccount(),
-      ]).then(([b, c, dw, rec, sources, proposed, logs, r, p, w, hasAdmin]) => {
+      ]).then(([b, c, dw, rec, sources, proposed, logs, r, p, w]) => {
         if (!active) return;
         setBins(b);
         setCentres(c);
@@ -188,16 +169,12 @@ export default function AdminPage() {
         setReports(r);
         setPickups(p);
         setWards(w);
-        setAdminExists(hasAdmin);
       });
     };
-    const syncAuth = () => setUser(getStoredUser());
     loadAll();
-    window.addEventListener(AUTH_CHANGE_EVENT, syncAuth);
     window.addEventListener(DATA_CHANGE_EVENT, loadAll);
     return () => {
       active = false;
-      window.removeEventListener(AUTH_CHANGE_EVENT, syncAuth);
       window.removeEventListener(DATA_CHANGE_EVENT, loadAll);
     };
   }, []);
@@ -273,58 +250,6 @@ export default function AdminPage() {
     setErrorNotice("");
     setStatusNotice(message);
     showToast(message, "info");
-  }
-
-  async function handleFirstAdminSetup(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setAuthError("");
-    if (setupName.trim().length < 2) {
-      setAuthError("Please enter the administrator's full name.");
-      return;
-    }
-    if (setupPassword.length < 8) {
-      setAuthError("Password must be at least 8 characters.");
-      return;
-    }
-    if (setupPassword !== setupConfirmPassword) {
-      setAuthError("Passwords do not match.");
-      return;
-    }
-    setAuthBusy(true);
-    try {
-      const auth = await setupFirstAdmin(
-        setupName.trim(),
-        setupEmail.trim(),
-        setupPassword,
-        setupWard.trim() || "Bengaluru Central"
-      );
-      setUser(auth.user);
-      setAdminExists(true);
-      showToast(`Admin account created for ${auth.user.fullName}!`);
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : "Could not create admin account.");
-    } finally {
-      setAuthBusy(false);
-    }
-  }
-
-  async function handleAdminLogin(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setAuthError("");
-    setAuthBusy(true);
-    try {
-      const auth = await loginResident(adminEmail, adminPassword, true);
-      if (auth.user.role !== "ADMIN") {
-        setAuthError("This account is a resident account. Sign in with an admin account.");
-      } else {
-        setUser(auth.user);
-        showToast(`Signed in as ${auth.user.fullName}.`);
-      }
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : "Admin sign in failed.");
-    } finally {
-      setAuthBusy(false);
-    }
   }
 
   async function handleCreateBin(e: React.FormEvent<HTMLFormElement>) {
@@ -462,7 +387,7 @@ export default function AdminPage() {
       notifySuccess(
         applyToBin
           ? `Verified report (+50 pts if linked to resident) and synced bin fill to ${report.reportedFill}%.`
-          : `Marked report #${report.id} as ${status}.`
+          : `Marked report #${String(report.id)} as ${status}.`
       );
     } catch (err) {
       notifyError(err instanceof Error ? err.message : "Could not update report.");
@@ -566,149 +491,7 @@ export default function AdminPage() {
   }
 
   if (!user || user.role !== "ADMIN") {
-    const needsSetup = adminExists === false;
-    return (
-      <div className="container" style={{ paddingBottom: 60 }}>
-        <div className="pagehead">
-          <span className="eyebrow">ADMIN OPERATIONS</span>
-          <h1>{needsSetup ? "Create your Admin account" : "Sign in to the Admin console"}</h1>
-          <p className="muted">
-            {needsSetup
-              ? "No administrator is registered yet. Set up the primary admin credentials to start adding wards, map bins, and collection centres."
-              : "Admin access is required to register wards, mark e-waste bins on the map, update fill levels, and manage pickup bookings."}
-          </p>
-        </div>
-
-        <div className="admin-gate-grid">
-          {needsSetup ? (
-            <form className="form-card" onSubmit={handleFirstAdminSetup}>
-              <h2 style={{ marginTop: 0, fontSize: 22 }}>Initial Admin setup</h2>
-              <div className="form-row">
-                <div className="form-group">
-                  <label htmlFor="setup-name">Admin full name</label>
-                  <input
-                    id="setup-name"
-                    type="text"
-                    placeholder="Full name"
-                    value={setupName}
-                    onChange={(e) => setSetupName(e.target.value)}
-                    required
-                  />
-                </div>
-                <div className="form-group">
-                  <label htmlFor="setup-ward">Primary zone / ward</label>
-                  <input
-                    id="setup-ward"
-                    type="text"
-                    placeholder="e.g. Bengaluru Central"
-                    value={setupWard}
-                    onChange={(e) => setSetupWard(e.target.value)}
-                  />
-                </div>
-              </div>
-              <div className="form-group">
-                <label htmlFor="setup-email">Admin email</label>
-                <input
-                  id="setup-email"
-                  type="email"
-                  placeholder="admin@yourdomain.org"
-                  value={setupEmail}
-                  onChange={(e) => setSetupEmail(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="form-row">
-                <div className="form-group">
-                  <label htmlFor="setup-password">Password (8+ characters)</label>
-                  <input
-                    id="setup-password"
-                    type="password"
-                    placeholder="Create strong password"
-                    value={setupPassword}
-                    onChange={(e) => setSetupPassword(e.target.value)}
-                    minLength={8}
-                    required
-                  />
-                </div>
-                <div className="form-group">
-                  <label htmlFor="setup-confirm">Confirm password</label>
-                  <input
-                    id="setup-confirm"
-                    type="password"
-                    placeholder="Re-enter password"
-                    value={setupConfirmPassword}
-                    onChange={(e) => setSetupConfirmPassword(e.target.value)}
-                    minLength={8}
-                    required
-                  />
-                </div>
-              </div>
-              {authError && (
-                <div className="auth-error" role="alert" style={{ marginBottom: 14 }}>
-                  {authError}
-                </div>
-              )}
-              <button className="btn" type="submit" disabled={authBusy}>
-                <Shield size={16} />
-                <span>{authBusy ? "Creating Admin..." : "Create Admin Account & Open Console"}</span>
-              </button>
-            </form>
-          ) : (
-            <form className="form-card" onSubmit={handleAdminLogin}>
-              <h2 style={{ marginTop: 0, fontSize: 22 }}>Admin credentials</h2>
-              <div className="form-group">
-                <label htmlFor="admin-email">Admin email</label>
-                <input
-                  id="admin-email"
-                  type="email"
-                  placeholder="Enter admin email"
-                  value={adminEmail}
-                  onChange={(e) => setAdminEmail(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="form-group">
-                <label htmlFor="admin-password">Password</label>
-                <input
-                  id="admin-password"
-                  type="password"
-                  placeholder="Enter admin password"
-                  value={adminPassword}
-                  onChange={(e) => setAdminPassword(e.target.value)}
-                  required
-                />
-              </div>
-              {authError && (
-                <div className="auth-error" role="alert" style={{ marginBottom: 14 }}>
-                  {authError}
-                </div>
-              )}
-              <button className="btn" type="submit" disabled={authBusy}>
-                <Shield size={16} />
-                <span>{authBusy ? "Signing in..." : "Sign in as Admin"}</span>
-              </button>
-            </form>
-          )}
-
-          <div className="card">
-            <h3 style={{ marginTop: 0 }}>What Admin can manage</h3>
-            <ul className="admin-feature-list">
-              <li>Register Bengaluru wards and monitor ward-level bin fill averages</li>
-              <li>Click anywhere on the Bengaluru map to mark new e-waste bin pins</li>
-              <li>Update any bin fill level (0–100%) and operational status</li>
-              <li>Verify resident bin reports (+50 eco points) and complete pickups (+100 eco points)</li>
-              <li>Add, verify, or remove authorized collection centres</li>
-            </ul>
-            <p className="small" style={{ marginTop: 16 }}>
-              Looking for the resident view?{" "}
-              <Link to="/explore" style={{ color: "#6ee7b7", fontWeight: 700 }}>
-                Open resident map →
-              </Link>
-            </p>
-          </div>
-        </div>
-      </div>
-    );
+    return null;
   }
 
   const pendingReportsCount = reports.filter((r) => r.reviewStatus === "pending").length;
@@ -750,10 +533,10 @@ export default function AdminPage() {
           <button
             type="button"
             className="btn outline"
-            onClick={() => {
-              clearSession();
-              setUser(null);
+            onClick={async () => {
+              await signOut();
               showToast("Signed out of Admin console.", "info");
+              navigate("/", { replace: true });
             }}
           >
             <LogOut size={16} />

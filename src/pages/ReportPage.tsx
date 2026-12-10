@@ -3,7 +3,8 @@ import { Link, useSearchParams } from "react-router-dom";
 import { Reveal } from "@/components/ScrollReveal";
 import { MagneticButton } from "@/components/MotionPrimitives";
 import SmartBinExperience from "@/components/SmartBinExperience";
-import { DATA_CHANGE_EVENT, fetchBins, fetchWards, getStoredUser, submitBinReport } from "@/lib/api";
+import { useAuth } from "@/components/AuthContext";
+import { DATA_CHANGE_EVENT, fetchBins, fetchWards, submitBinReport } from "@/lib/api";
 import { type EwasteBin, type Ward, formatFillLabel } from "@/lib/data";
 import { showToast } from "@/lib/toast";
 
@@ -18,13 +19,14 @@ const WASTE_TYPES = [
 export default function ReportPage() {
   const [searchParams] = useSearchParams();
   const initialBinParam = searchParams.get("binId");
-  const storedUser = getStoredUser();
+  const { user: authUser } = useAuth();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [bins, setBins] = useState<EwasteBin[]>([]);
   const [wards, setWards] = useState<Ward[]>([]);
   const [selectedBinId, setSelectedBinId] = useState<string>(initialBinParam || "");
-  const [wardName, setWardName] = useState(storedUser?.wardName || "");
+  const [wardNameInput, setWardName] = useState<string | null>(null);
+  const wardName = wardNameInput ?? authUser?.wardName ?? "";
   const [location, setLocation] = useState("");
   const [fillLevel, setFillLevel] = useState(50);
   const [wasteType, setWasteType] = useState("Mixed e-waste");

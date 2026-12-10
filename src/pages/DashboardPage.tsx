@@ -1,22 +1,20 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { CalendarDays, Camera, LogOut, MapPin, Trophy } from "lucide-react";
+import { CalendarDays, Camera, LogOut, MapPin, Trophy, User } from "lucide-react";
 import InteractiveDataDashboard from "@/components/InteractiveDataDashboard";
-import EcoWardLogo from "@/components/EcoWardLogo";
+import { useAuth } from "@/components/AuthContext";
 import { AnimatedNumber, Reveal } from "@/components/ScrollReveal";
 import { InteractiveTiltCard, MOTION_SPRING } from "@/components/MotionPrimitives";
 import {
-  AUTH_CHANGE_EVENT,
   DATA_CHANGE_EVENT,
-  clearSession,
   fetchBins,
   fetchCentres,
-  fetchCurrentUser,
   fetchPickups,
   fetchReports,
+  fetchUserRewards,
   fetchWards,
-  type AuthUser,
+  type RewardTransaction,
 } from "@/lib/api";
 import type { BinReport, Centre, EwasteBin, PickupBooking, Ward } from "@/lib/data";
 import { showToast } from "@/lib/toast";
@@ -25,82 +23,123 @@ type DashboardView = "all" | "analytics" | "activity";
 
 export default function DashboardPage() {
   const navigate = useNavigate();
-  const [user, setUser] = useState<AuthUser | null>(null);
+  const { user, signOut } = useAuth();
   const [wards, setWards] = useState<Ward[]>([]);
   const [bins, setBins] = useState<EwasteBin[]>([]);
   const [centres, setCentres] = useState<Centre[]>([]);
   const [reports, setReports] = useState<BinReport[]>([]);
   const [pickups, setPickups] = useState<PickupBooking[]>([]);
+  const [rewardHistory, setRewardHistory] = useState<RewardTransaction[]>([]);
   const [activeView, setActiveView] = useState<DashboardView>("all");
 
   useEffect(() => {
     let active = true;
     const load = () => {
       Promise.all([
-        fetchCurrentUser(),
         fetchWards(),
         fetchBins(),
         fetchCentres(),
         fetchReports(),
         fetchPickups(),
-      ]).then(([u, w, b, c, r, p]) => {
+        fetchUserRewards(),
+      ]).then(([w, b, c, r, p, rewards]) => {
         if (!active) return;
-        setUser(u);
         setWards(w);
         setBins(b);
         setCentres(c);
         setReports(r);
         setPickups(p);
+        setRewardHistory(rewards);
       });
     };
     load();
-    window.addEventListener(AUTH_CHANGE_EVENT, load);
     window.addEventListener(DATA_CHANGE_EVENT, load);
     return () => {
       active = false;
-      window.removeEventListener(AUTH_CHANGE_EVENT, load);
       window.removeEventListener(DATA_CHANGE_EVENT, load);
     };
-  }, []);
+  }, [user?.id]);
 
-  function handleSignOut() {
-    clearSession();
-    setUser(null);
+  async function handleSignOut() {
+    await signOut();
     showToast("Signed out of your E-Waste Finder account.", "info");
-    navigate("/login");
+    navigate("/", { replace: true });
   }
 
   const userReports = user
     ? reports.filter(
-        (r) => r.reporterEmail && r.reporterEmail.toLowerCase() === user.email.toLowerCase()
+        (r) =>
+          (r.userId && r.userId === String(user.id)) ||
+          (r.reporterEmail && r.reporterEmail.toLowerCase() === user.email.toLowerCase())
       )
-    : reports.filter((r) => !r.reporterEmail);
+    : [];
 
   const userPickups = user
     ? pickups.filter(
-        (p) => p.userEmail && p.userEmail.toLowerCase() === user.email.toLowerCase()
+        (p) =>
+          (p.userId && p.userId === String(user.id)) ||
+          (p.userEmail && p.userEmail.toLowerCase() === user.email.toLowerCase())
       )
-    : pickups.filter((p) => !p.userEmail);
+    : [];
 
   const points = user?.points ?? 0;
   const milestoneLevel = Math.floor(points / 100) + 1;
   const milestoneProgress = points % 100;
   const pointsToNext = 100 - milestoneProgress;
 
+  const initials =
+    user?.fullName
+      ?.split(" ")
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() || "")
+      .join("") || "EW";
+
   return (
     <div className="container">
       <div className="pagehead theme-sky dashboard-header-row">
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 16 }}>
-          <EcoWardLogo size={42} variant="app-icon" />
+        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+          {user?.avatarUrl ? (
+            <img
+              src={user.avatarUrl}
+              alt={user.fullName}
+              style={{
+                width: 50,
+                height: 50,
+                borderRadius: 14,
+                objectFit: "cover",
+                border: "1px solid rgba(110, 231, 183, 0.35)",
+              }}
+            />
+          ) : (
+            <div
+              aria-hidden="true"
+              style={{
+                width: 50,
+                height: 50,
+                borderRadius: 14,
+                display: "grid",
+                placeItems: "center",
+                fontWeight: 800,
+                fontSize: 18,
+                background: "rgba(16, 185, 129, 0.16)",
+                border: "1px solid rgba(110, 231, 183, 0.35)",
+                color: "#6ee7b7",
+              }}
+            >
+              {initials}
+            </div>
+          )}
+
           <div>
-            <span className="eyebrow sky">E-Waste Finder · Interactive Data Dashboard</span>
-            <h1>
-              {user ? `E-Waste Finder Telemetry & Overview` : "E-Waste Finder Data Dashboard"}
-            </h1>
+            <span className="eyebrow sky">
+              E-Waste Finder · {user?.role === "ADMIN" ? "Administrator" : "Resident"} Dashboard
+            </span>
+            <h1>Welcome, {user?.fullName || "Resident"}</h1>
             <p className="muted" style={{ margin: 0 }}>
               {user
-                ? `${user.fullName} · ${user.email}${user.wardName ? ` · ${user.wardName}` : ""}`
-                : "Discover nearby e-waste recycling centres, report electronic waste, schedule pickups, and contribute to a cleaner Bengaluru."}
+                ? `${user.email}${user.wardName ? ` · ${user.wardName}` : ""}`
+                : "Discover nearby e-waste recycling centres and schedule doorstep pickups."}
             </p>
           </div>
         </div>
@@ -138,23 +177,21 @@ export default function DashboardPage() {
             })}
           </div>
 
-          {user ? (
-            <>
-              {user.role === "ADMIN" && (
-                <Link className="btn light" to="/admin">
-                  Admin console
-                </Link>
-              )}
-              <button type="button" className="btn outline" onClick={handleSignOut}>
-                <LogOut size={16} />
-                <span>Sign out</span>
-              </button>
-            </>
-          ) : (
-            <Link className="btn" to="/login">
-              Sign in
+          <Link className="btn light" to="/profile">
+            <User size={15} />
+            <span>Profile</span>
+          </Link>
+
+          {user?.role === "ADMIN" && (
+            <Link className="btn light" to="/admin">
+              Admin console
             </Link>
           )}
+
+          <button type="button" className="btn outline" onClick={handleSignOut}>
+            <LogOut size={16} />
+            <span>Sign out</span>
+          </button>
         </div>
       </div>
 
@@ -180,9 +217,7 @@ export default function DashboardPage() {
                     <h2>Personal impact &amp; bookings</h2>
                   </div>
                   <div className="small" style={{ fontWeight: 700, color: "#6ee7b7" }}>
-                    {user
-                      ? `Level ${milestoneLevel} · ${pointsToNext} pts to next badge`
-                      : "Sign in to link points to your account"}
+                    Level {milestoneLevel} · {pointsToNext} pts to next badge
                   </div>
                 </div>
 
@@ -193,14 +228,10 @@ export default function DashboardPage() {
                     <strong className="mono-num">
                       <AnimatedNumber value={points} />
                     </strong>
-                    <span className="small">
-                      {user ? `Level ${milestoneLevel} active` : "Earned via reports & pickups"}
-                    </span>
-                    {user && (
-                      <div className="progress" style={{ marginTop: 10, marginBottom: 0 }}>
-                        <span style={{ width: `${milestoneProgress}%` }} />
-                      </div>
-                    )}
+                    <span className="small">Level {milestoneLevel} active</span>
+                    <div className="progress" style={{ marginTop: 10, marginBottom: 0 }}>
+                      <span style={{ width: `${milestoneProgress}%` }} />
+                    </div>
                   </InteractiveTiltCard>
                   <InteractiveTiltCard className="stat stat-accent-teal">
                     <div className="stat-top-bar" />
@@ -220,11 +251,11 @@ export default function DashboardPage() {
                   </InteractiveTiltCard>
                   <InteractiveTiltCard className="stat stat-accent-amber">
                     <div className="stat-top-bar" />
-                    <span className="small">City centres</span>
+                    <span className="small">Verified awards</span>
                     <strong className="mono-num">
-                      <AnimatedNumber value={centres.length} />
+                      <AnimatedNumber value={rewardHistory.length} />
                     </strong>
-                    <span className="small">Drop-off locations</span>
+                    <span className="small">Reward transactions</span>
                   </InteractiveTiltCard>
                 </div>
               </section>
@@ -340,7 +371,7 @@ export default function DashboardPage() {
                         </thead>
                         <tbody>
                           {userReports.map((r) => (
-                            <tr key={r.id}>
+                            <tr key={String(r.id)}>
                               <td>
                                 <b>{r.binLocation}</b>
                                 <div className="small">{r.wardName}</div>

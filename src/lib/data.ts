@@ -254,7 +254,8 @@ export type EwasteBin = {
 };
 
 export type BinReport = {
-  id: number;
+  id: number | string;
+  userId?: string | null;
   binId?: number | string | null;
   wardName: string;
   binLocation: string;

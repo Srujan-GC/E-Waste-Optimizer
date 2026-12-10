@@ -20,7 +20,8 @@ import { useGoogleMapsStatus } from "@/components/GoogleMapsContext";
 import { Reveal } from "@/components/ScrollReveal";
 import { MagneticButton, MOTION_EASE } from "@/components/MotionPrimitives";
 import type { PickupCategoryKey } from "@/components/PickupCategoryScene3D";
-import { DATA_CHANGE_EVENT, fetchWards, getStoredUser, submitPickupRequest } from "@/lib/api";
+import { useAuth } from "@/components/AuthContext";
+import { DATA_CHANGE_EVENT, fetchWards, submitPickupRequest } from "@/lib/api";
 import type { Ward } from "@/lib/data";
 import { matchPointToGbaWard } from "@/lib/gisIngestion";
 import { reverseGeocodeCoordinates } from "@/lib/googleGeocoding";
@@ -109,17 +110,21 @@ const CATEGORY_GUIDES: Record<PickupCategoryKey, CategoryGuide> = {
 
 export default function PickupPage() {
   const [searchParams] = useSearchParams();
-  const storedUser = getStoredUser();
-  const initialWard = searchParams.get("ward") || storedUser?.wardName || "";
+  const { user: authUser } = useAuth();
+  const initialWard = searchParams.get("ward") || authUser?.wardName || "";
   const { hasApiKey, mapsLoadError } = useGoogleMapsStatus();
   const geocodingLib = useMapsLibrary("geocoding");
 
   const [wards, setWards] = useState<Ward[]>([]);
-  const [residentName, setResidentName] = useState(storedUser?.fullName || "");
-  const [phone, setPhone] = useState("");
+  const [residentNameInput, setResidentName] = useState<string | null>(null);
+  const [phoneInput, setPhone] = useState<string | null>(null);
   const [address, setAddress] = useState("");
   const [wardId, setWardId] = useState<number | null>(null);
-  const [wardName, setWardName] = useState(initialWard);
+  const [wardNameInput, setWardName] = useState<string | null>(searchParams.get("ward"));
+
+  const residentName = residentNameInput ?? authUser?.fullName ?? "";
+  const phone = phoneInput ?? authUser?.phoneNumber ?? "";
+  const wardName = wardNameInput ?? authUser?.wardName ?? "";
   const [corporation, setCorporation] = useState("");
   const [wasteCategory, setWasteCategory] = useState<PickupCategoryKey>("Small electronics");
   const [preferredDate, setPreferredDate] = useState("");

@@ -1,27 +1,31 @@
 import { useEffect, useState } from "react";
-import { Link, NavLink } from "react-router-dom";
-import { Menu, X } from "lucide-react";
+import { Link, NavLink, useNavigate } from "react-router-dom";
+import { LogOut, Menu, User, X } from "lucide-react";
 import EcoWardLogo from "@/components/EcoWardLogo";
-import { AUTH_CHANGE_EVENT, getStoredUser } from "@/lib/api";
+import { useAuth } from "@/components/AuthContext";
+import { showToast } from "@/lib/toast";
 
 export default function Nav() {
-  const [user, setUser] = useState(() => getStoredUser());
+  const { user, signOut } = useAuth();
+  const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
-    const syncAuth = () => setUser(getStoredUser());
     const onScroll = () => setScrolled(window.scrollY > 12);
     onScroll();
-    window.addEventListener(AUTH_CHANGE_EVENT, syncAuth);
-    window.addEventListener("storage", syncAuth);
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => {
-      window.removeEventListener(AUTH_CHANGE_EVENT, syncAuth);
-      window.removeEventListener("storage", syncAuth);
       window.removeEventListener("scroll", onScroll);
     };
   }, []);
+
+  async function handleSignOut() {
+    setMenuOpen(false);
+    await signOut();
+    showToast("Signed out of E-Waste Finder.", "info");
+    navigate("/", { replace: true });
+  }
 
   const primaryHref = user ? (user.role === "ADMIN" ? "/admin" : "/dashboard") : "/login";
   const primaryLabel = user ? (user.role === "ADMIN" ? "Admin console" : "My dashboard") : "Sign in";
@@ -75,17 +79,50 @@ export default function Nav() {
           >
             Rewards
           </NavLink>
-          <NavLink
-            to="/admin"
-            className={({ isActive }) => `navlink ${isActive ? "active" : ""}`}
-          >
-            Admin
-          </NavLink>
+          {user?.role === "ADMIN" && (
+            <NavLink
+              to="/admin"
+              className={({ isActive }) => `navlink ${isActive ? "active" : ""}`}
+            >
+              Admin
+            </NavLink>
+          )}
         </nav>
-        <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+          {user && (
+            <Link
+              className="btn light"
+              to="/profile"
+              title="Manage profile & account"
+              style={{ padding: "8px 12px" }}
+            >
+              {user.avatarUrl ? (
+                <img
+                  src={user.avatarUrl}
+                  alt={user.fullName}
+                  style={{ width: 20, height: 20, borderRadius: "50%", objectFit: "cover" }}
+                />
+              ) : (
+                <User size={15} />
+              )}
+              <span>{user.fullName.split(" ")[0]}</span>
+            </Link>
+          )}
           <Link className="btn" to={primaryHref}>
             {primaryLabel}
           </Link>
+          {user && (
+            <button
+              type="button"
+              className="btn outline"
+              aria-label="Sign out"
+              title="Sign out"
+              onClick={handleSignOut}
+              style={{ padding: "8px 11px" }}
+            >
+              <LogOut size={15} />
+            </button>
+          )}
           <button
             type="button"
             className="mobile-menu-btn"
@@ -111,21 +148,46 @@ export default function Nav() {
         <NavLink to="/pickup" onClick={() => setMenuOpen(false)}>
           Pickup
         </NavLink>
+        <NavLink to="/my-pickups" onClick={() => setMenuOpen(false)}>
+          My pickups
+        </NavLink>
         <NavLink to="/rewards" onClick={() => setMenuOpen(false)}>
           Rewards
         </NavLink>
         <NavLink to="/dashboard" onClick={() => setMenuOpen(false)}>
           My dashboard
         </NavLink>
-        <NavLink to="/admin" onClick={() => setMenuOpen(false)}>
-          Admin console
-        </NavLink>
-        <NavLink to="/brand" onClick={() => setMenuOpen(false)}>
-          Brand identity
-        </NavLink>
-        <NavLink to="/login" onClick={() => setMenuOpen(false)}>
-          {user ? "Switch account" : "Sign in"}
-        </NavLink>
+        {user ? (
+          <>
+            <NavLink to="/profile" onClick={() => setMenuOpen(false)}>
+              My profile ({user.fullName.split(" ")[0]})
+            </NavLink>
+            {user.role === "ADMIN" && (
+              <NavLink to="/admin" onClick={() => setMenuOpen(false)}>
+                Admin console
+              </NavLink>
+            )}
+            <button
+              type="button"
+              onClick={handleSignOut}
+              style={{
+                background: "transparent",
+                border: 0,
+                color: "#fda4af",
+                textAlign: "left",
+                padding: "10px 0",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              Sign out
+            </button>
+          </>
+        ) : (
+          <NavLink to="/login" onClick={() => setMenuOpen(false)}>
+            Sign in
+          </NavLink>
+        )}
       </nav>
     </div>
   );
