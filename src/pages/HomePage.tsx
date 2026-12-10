@@ -4,7 +4,7 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { ArrowRight, BarChart3 } from "lucide-react";
 import { DATA_CHANGE_EVENT, fetchStats, fetchWards, type Stats } from "@/lib/api";
-import type { Ward } from "@/lib/data";
+import { type Ward, formatFillLabel } from "@/lib/data";
 import EcoWardLogo from "@/components/EcoWardLogo";
 import { AnimatedNumber, Reveal } from "@/components/ScrollReveal";
 import {
@@ -334,14 +334,20 @@ export default function HomePage() {
                       <div className="progress">
                         <span
                           style={{
-                            width: w.fill + "%",
+                            width: (w.fill ?? 0) + "%",
                             background:
-                              w.fill >= 80 ? "#f43f5e" : w.fill >= 50 ? "#f59e0b" : "#10b981",
+                              w.fill == null
+                                ? "#64748b"
+                                : w.fill >= 80
+                                  ? "#f43f5e"
+                                  : w.fill >= 50
+                                    ? "#f59e0b"
+                                    : "#10b981",
                           }}
                         />
                       </div>
                       <span className="small" style={{ color: "#6ee7b7" }}>
-                        Average bin fill level: {w.fill}% · Inspect →
+                        Average bin fill level: {formatFillLabel(w.fill)} · Inspect →
                       </span>
                     </InteractiveTiltCard>
                   </Link>

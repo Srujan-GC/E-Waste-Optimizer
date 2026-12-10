@@ -4,7 +4,7 @@ import { Reveal } from "@/components/ScrollReveal";
 import { MagneticButton } from "@/components/MotionPrimitives";
 import SmartBinExperience from "@/components/SmartBinExperience";
 import { DATA_CHANGE_EVENT, fetchBins, fetchWards, getStoredUser, submitBinReport } from "@/lib/api";
-import type { EwasteBin, Ward } from "@/lib/data";
+import { type EwasteBin, type Ward, formatFillLabel } from "@/lib/data";
 import { showToast } from "@/lib/toast";
 
 const WASTE_TYPES = [
@@ -48,7 +48,7 @@ export default function ReportPage() {
             setSelectedBinId(String(matched.id));
             setWardName(matched.wardName);
             setLocation(matched.name);
-            setFillLevel(matched.fill);
+            setFillLevel(matched.fill ?? 50);
           }
         }
       });
@@ -73,8 +73,8 @@ export default function ReportPage() {
     if (matched) {
       setWardName(matched.wardName);
       setLocation(matched.name);
-      setFillLevel(matched.fill);
-      showToast(`Selected "${matched.name}" (${matched.fill}% full)`, "info");
+      setFillLevel(matched.fill ?? 50);
+      showToast(`Selected "${matched.name}" (${formatFillLabel(matched.fill)})`, "info");
     } else {
       setLocation("");
     }

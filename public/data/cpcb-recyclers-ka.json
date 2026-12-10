@@ -20,7 +20,11 @@
     "coordinateSource": "osm_nominatim_locality (Peenya Industrial Area, Bangalore, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "f372127d1e50cdd9"
+    "dedupHash": "f372127d1e50cdd9",
+    "recyclerCode": "CPCB-KA-001",
+    "pincode": "560058",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-46e6b7a6626c48e1",
@@ -43,7 +47,11 @@
     "coordinateSource": "osm_nominatim_locality (570018, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "46e6b7a6626c48e1"
+    "dedupHash": "46e6b7a6626c48e1",
+    "recyclerCode": "CPCB-KA-002",
+    "pincode": "570018",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-5cce0b2577c79753",
@@ -66,7 +74,11 @@
     "coordinateSource": "osm_nominatim_locality (Yelahanka, Bangalore, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "5cce0b2577c79753"
+    "dedupHash": "5cce0b2577c79753",
+    "recyclerCode": "CPCB-KA-003",
+    "pincode": "562165",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-828ede3c5599b151",
@@ -89,7 +101,11 @@
     "coordinateSource": "osm_nominatim_locality (572138, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "828ede3c5599b151"
+    "dedupHash": "828ede3c5599b151",
+    "recyclerCode": "CPCB-KA-004",
+    "pincode": "572138",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-004afd7434abe0cd",
@@ -112,7 +128,11 @@
     "coordinateSource": "osm_nominatim_locality (560099, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "004afd7434abe0cd"
+    "dedupHash": "004afd7434abe0cd",
+    "recyclerCode": "CPCB-KA-005",
+    "pincode": "560099",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-8a331fd357a7406c",
@@ -135,7 +155,11 @@
     "coordinateSource": "osm_nominatim_locality (562123, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "8a331fd357a7406c"
+    "dedupHash": "8a331fd357a7406c",
+    "recyclerCode": "CPCB-KA-006",
+    "pincode": "562123",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-faded850ad4f4b22",
@@ -158,7 +182,11 @@
     "coordinateSource": "osm_nominatim_locality (Narasapura, Kolar, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "faded850ad4f4b22"
+    "dedupHash": "faded850ad4f4b22",
+    "recyclerCode": "CPCB-KA-007",
+    "pincode": "563133",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-92b8b2c200f3ae0a",
@@ -181,7 +209,11 @@
     "coordinateSource": "osm_nominatim_locality (Peenya Industrial Area, Bangalore, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "92b8b2c200f3ae0a"
+    "dedupHash": "92b8b2c200f3ae0a",
+    "recyclerCode": "CPCB-KA-008",
+    "pincode": "560058",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-2bd8141ac39dbcbd",
@@ -204,7 +236,11 @@
     "coordinateSource": "osm_nominatim_locality (562114, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "2bd8141ac39dbcbd"
+    "dedupHash": "2bd8141ac39dbcbd",
+    "recyclerCode": "CPCB-KA-009",
+    "pincode": "562114",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-572ac3001da4287a",
@@ -227,7 +263,11 @@
     "coordinateSource": "osm_nominatim_locality (572129, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "572ac3001da4287a"
+    "dedupHash": "572ac3001da4287a",
+    "recyclerCode": "CPCB-KA-010",
+    "pincode": "572129",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-8c4641807c393f7b",
@@ -250,7 +290,11 @@
     "coordinateSource": "osm_nominatim_locality (560074, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "8c4641807c393f7b"
+    "dedupHash": "8c4641807c393f7b",
+    "recyclerCode": "CPCB-KA-011",
+    "pincode": "560074",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-59e731f414f27558",
@@ -273,7 +317,11 @@
     "coordinateSource": "osm_nominatim_locality (562112, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "59e731f414f27558"
+    "dedupHash": "59e731f414f27558",
+    "recyclerCode": "CPCB-KA-012",
+    "pincode": "562112",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-a424e1f118378a69",
@@ -296,7 +344,11 @@
     "coordinateSource": "osm_nominatim_locality (Veerasandra Industrial Area, Bangalore, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "a424e1f118378a69"
+    "dedupHash": "a424e1f118378a69",
+    "recyclerCode": "CPCB-KA-013",
+    "pincode": "560100",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-6215538356bb9ccc",
@@ -319,7 +371,11 @@
     "coordinateSource": "osm_nominatim_locality (562109, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "6215538356bb9ccc"
+    "dedupHash": "6215538356bb9ccc",
+    "recyclerCode": "CPCB-KA-014",
+    "pincode": "562109",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-6622af80b36c34bb",
@@ -342,7 +398,11 @@
     "coordinateSource": "osm_nominatim_locality (562162, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "6622af80b36c34bb"
+    "dedupHash": "6622af80b36c34bb",
+    "recyclerCode": "CPCB-KA-015",
+    "pincode": "562162",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-ae954851c0b2d1a4",
@@ -365,7 +425,11 @@
     "coordinateSource": "osm_nominatim_locality (Nayandahalli, Bangalore, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "ae954851c0b2d1a4"
+    "dedupHash": "ae954851c0b2d1a4",
+    "recyclerCode": "CPCB-KA-016",
+    "pincode": "560039",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-0a5a7cc691a98923",
@@ -388,7 +452,11 @@
     "coordinateSource": "osm_nominatim_locality (Peenya Industrial Area, Bangalore, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "0a5a7cc691a98923"
+    "dedupHash": "0a5a7cc691a98923",
+    "recyclerCode": "CPCB-KA-017",
+    "pincode": "560058",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-7ebd3b2cddaae38b",
@@ -411,7 +479,11 @@
     "coordinateSource": "osm_nominatim_locality (562112, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "7ebd3b2cddaae38b"
+    "dedupHash": "7ebd3b2cddaae38b",
+    "recyclerCode": "CPCB-KA-018",
+    "pincode": "562112",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-d7213af3158dc495",
@@ -434,7 +506,11 @@
     "coordinateSource": "osm_nominatim_locality (572106, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "d7213af3158dc495"
+    "dedupHash": "d7213af3158dc495",
+    "recyclerCode": "CPCB-KA-019",
+    "pincode": "572106",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-3b165da083e3c764",
@@ -457,7 +533,11 @@
     "coordinateSource": "osm_nominatim_locality (572138, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "3b165da083e3c764"
+    "dedupHash": "3b165da083e3c764",
+    "recyclerCode": "CPCB-KA-020",
+    "pincode": "572138",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-098d09adaf04a4e3",
@@ -480,7 +560,11 @@
     "coordinateSource": "osm_nominatim_locality (562149, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "098d09adaf04a4e3"
+    "dedupHash": "098d09adaf04a4e3",
+    "recyclerCode": "CPCB-KA-021",
+    "pincode": "562149",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-5d9c3a3fe8c75631",
@@ -503,7 +587,11 @@
     "coordinateSource": "osm_nominatim_locality (Peenya Industrial Area, Bangalore, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "5d9c3a3fe8c75631"
+    "dedupHash": "5d9c3a3fe8c75631",
+    "recyclerCode": "CPCB-KA-022",
+    "pincode": "560091",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-d0458725ab1b368b",
@@ -526,7 +614,11 @@
     "coordinateSource": "osm_nominatim_locality (560039, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "d0458725ab1b368b"
+    "dedupHash": "d0458725ab1b368b",
+    "recyclerCode": "CPCB-KA-023",
+    "pincode": "560039",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-554456af4ee07d3d",
@@ -549,7 +641,11 @@
     "coordinateSource": "osm_nominatim_locality (Kachohalli, Bangalore, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "554456af4ee07d3d"
+    "dedupHash": "554456af4ee07d3d",
+    "recyclerCode": "CPCB-KA-024",
+    "pincode": "562162",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-af70a5f9d5a4f9f1",
@@ -572,7 +668,11 @@
     "coordinateSource": "osm_nominatim_locality (572138, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "af70a5f9d5a4f9f1"
+    "dedupHash": "af70a5f9d5a4f9f1",
+    "recyclerCode": "CPCB-KA-025",
+    "pincode": "572138",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-b53b424233f68016",
@@ -595,7 +695,11 @@
     "coordinateSource": "osm_nominatim_locality (562111, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "b53b424233f68016"
+    "dedupHash": "b53b424233f68016",
+    "recyclerCode": "CPCB-KA-026",
+    "pincode": "562111",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-d0d315c4441e5f19",
@@ -618,7 +722,11 @@
     "coordinateSource": "osm_nominatim_locality (562132, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "d0d315c4441e5f19"
+    "dedupHash": "d0d315c4441e5f19",
+    "recyclerCode": "CPCB-KA-027",
+    "pincode": "562132",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-1086187ba3670f7f",
@@ -641,7 +749,11 @@
     "coordinateSource": "osm_nominatim_locality (560079, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "1086187ba3670f7f"
+    "dedupHash": "1086187ba3670f7f",
+    "recyclerCode": "CPCB-KA-028",
+    "pincode": "560079",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-21ac6f5b73097032",
@@ -664,7 +776,11 @@
     "coordinateSource": "osm_nominatim_locality (560074, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "21ac6f5b73097032"
+    "dedupHash": "21ac6f5b73097032",
+    "recyclerCode": "CPCB-KA-029",
+    "pincode": "560074",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-afbdfea23374dd46",
@@ -687,7 +803,11 @@
     "coordinateSource": "osm_nominatim_locality (562123, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "afbdfea23374dd46"
+    "dedupHash": "afbdfea23374dd46",
+    "recyclerCode": "CPCB-KA-030",
+    "pincode": "562123",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-8f4609d17527e221",
@@ -710,7 +830,11 @@
     "coordinateSource": "osm_nominatim_locality (560100, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "8f4609d17527e221"
+    "dedupHash": "8f4609d17527e221",
+    "recyclerCode": "CPCB-KA-031",
+    "pincode": "560100",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-a64ac1dedf926698",
@@ -733,7 +857,11 @@
     "coordinateSource": "osm_nominatim_locality (Belur Industrial Area, Dharwad, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "a64ac1dedf926698"
+    "dedupHash": "a64ac1dedf926698",
+    "recyclerCode": "CPCB-KA-032",
+    "pincode": "580011",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-86ff90e2f5954e73",
@@ -756,7 +884,11 @@
     "coordinateSource": "osm_nominatim_locality (Baikampady, Dakshina Kannada, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "86ff90e2f5954e73"
+    "dedupHash": "86ff90e2f5954e73",
+    "recyclerCode": "CPCB-KA-033",
+    "pincode": "575011",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-6b321af28023535f",
@@ -779,7 +911,11 @@
     "coordinateSource": "osm_nominatim_locality (562111, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "6b321af28023535f"
+    "dedupHash": "6b321af28023535f",
+    "recyclerCode": "CPCB-KA-034",
+    "pincode": "562111",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-30c4149367562fb4",
@@ -802,7 +938,11 @@
     "coordinateSource": "osm_nominatim_locality (570018, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "30c4149367562fb4"
+    "dedupHash": "30c4149367562fb4",
+    "recyclerCode": "CPCB-KA-035",
+    "pincode": "570018",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-750f7e11448be805",
@@ -825,7 +965,11 @@
     "coordinateSource": "osm_nominatim_locality (562114, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "750f7e11448be805"
+    "dedupHash": "750f7e11448be805",
+    "recyclerCode": "CPCB-KA-036",
+    "pincode": "562114",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-ca12a361b61c46ac",
@@ -848,7 +992,11 @@
     "coordinateSource": "osm_nominatim_locality (561208, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "ca12a361b61c46ac"
+    "dedupHash": "ca12a361b61c46ac",
+    "recyclerCode": "CPCB-KA-037",
+    "pincode": "561208",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-77a055d328a50d72",
@@ -871,7 +1019,11 @@
     "coordinateSource": "osm_nominatim_locality (Narasapura, Kolar, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "77a055d328a50d72"
+    "dedupHash": "77a055d328a50d72",
+    "recyclerCode": "CPCB-KA-038",
+    "pincode": "563133",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-5e01d5a91cee9a0a",
@@ -894,7 +1046,11 @@
     "coordinateSource": "osm_nominatim_locality (561203, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "5e01d5a91cee9a0a"
+    "dedupHash": "5e01d5a91cee9a0a",
+    "recyclerCode": "CPCB-KA-039",
+    "pincode": "561203",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-c5cf8fda1e203a20",
@@ -917,7 +1073,11 @@
     "coordinateSource": "osm_nominatim_locality (561208, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "c5cf8fda1e203a20"
+    "dedupHash": "c5cf8fda1e203a20",
+    "recyclerCode": "CPCB-KA-040",
+    "pincode": "561208",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-bcc622324df67f0e",
@@ -940,7 +1100,11 @@
     "coordinateSource": "osm_nominatim_locality (560074, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "bcc622324df67f0e"
+    "dedupHash": "bcc622324df67f0e",
+    "recyclerCode": "CPCB-KA-041",
+    "pincode": "560074",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-09882159e0b3592e",
@@ -963,7 +1127,11 @@
     "coordinateSource": "osm_nominatim_locality (562111, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "09882159e0b3592e"
+    "dedupHash": "09882159e0b3592e",
+    "recyclerCode": "CPCB-KA-042",
+    "pincode": "562111",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-82ba0863da0af97d",
@@ -986,7 +1154,11 @@
     "coordinateSource": "osm_nominatim_locality (561203, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "82ba0863da0af97d"
+    "dedupHash": "82ba0863da0af97d",
+    "recyclerCode": "CPCB-KA-043",
+    "pincode": "561203",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-75adbe760ecb8ebe",
@@ -1009,7 +1181,11 @@
     "coordinateSource": "osm_nominatim_locality (Kachohalli, Bangalore, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "75adbe760ecb8ebe"
+    "dedupHash": "75adbe760ecb8ebe",
+    "recyclerCode": "CPCB-KA-044",
+    "pincode": "562123",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-00568f96b08952b4",
@@ -1032,7 +1208,11 @@
     "coordinateSource": "osm_nominatim_locality (562109, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "00568f96b08952b4"
+    "dedupHash": "00568f96b08952b4",
+    "recyclerCode": "CPCB-KA-045",
+    "pincode": "562109",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-a8b3f3b3f0e16399",
@@ -1055,7 +1235,11 @@
     "coordinateSource": "unverified_no_coordinates",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "a8b3f3b3f0e16399"
+    "dedupHash": "a8b3f3b3f0e16399",
+    "recyclerCode": "CPCB-KA-046",
+    "pincode": "561123",
+    "verificationStatus": "VERIFIED",
+    "confidence": "medium"
   },
   {
     "id": "cpcb-93d69f80bc4d5dbe",
@@ -1078,7 +1262,11 @@
     "coordinateSource": "osm_nominatim_locality (560091, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "93d69f80bc4d5dbe"
+    "dedupHash": "93d69f80bc4d5dbe",
+    "recyclerCode": "CPCB-KA-047",
+    "pincode": "560091",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-691c3b093dc15954",
@@ -1101,7 +1289,11 @@
     "coordinateSource": "osm_nominatim_locality (Bommasandra Industrial Area, Bangalore, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "691c3b093dc15954"
+    "dedupHash": "691c3b093dc15954",
+    "recyclerCode": "CPCB-KA-048",
+    "pincode": "560099",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-350e1664798ed9cf",
@@ -1124,7 +1316,11 @@
     "coordinateSource": "osm_nominatim_locality (Whitefield, Bangalore, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "350e1664798ed9cf"
+    "dedupHash": "350e1664798ed9cf",
+    "recyclerCode": "CPCB-KA-049",
+    "pincode": "560067",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-4248c0a8a8a74a2d",
@@ -1147,7 +1343,11 @@
     "coordinateSource": "osm_nominatim_locality (562149, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "4248c0a8a8a74a2d"
+    "dedupHash": "4248c0a8a8a74a2d",
+    "recyclerCode": "CPCB-KA-050",
+    "pincode": "562149",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   },
   {
     "id": "cpcb-50f3807745a74a52",
@@ -1170,6 +1370,10 @@
     "coordinateSource": "osm_nominatim_locality (560112, Karnataka, India)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
     "lastVerified": "2026-12-09T16:44:57.372Z",
-    "dedupHash": "50f3807745a74a52"
+    "dedupHash": "50f3807745a74a52",
+    "recyclerCode": "CPCB-KA-051",
+    "pincode": "560112",
+    "verificationStatus": "VERIFIED",
+    "confidence": "high"
   }
 ]

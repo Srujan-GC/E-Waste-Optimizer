@@ -22,11 +22,13 @@ import {
   DATA_CHANGE_EVENT,
   fetchBins,
   fetchCentres,
+  fetchDwccs,
   fetchRecyclers,
   fetchWards,
 } from "@/lib/api";
 import {
   type Centre,
+  type DwccCentre,
   type EwasteBin,
   type RecyclerRecord,
   type Ward,
@@ -35,10 +37,10 @@ import {
 import { buildGoogleMapsDirectionsUrl } from "@/lib/googleGeocoding";
 import { haversineDistanceKm } from "@/lib/gisIngestion";
 
-type MapFilter = "all" | "recyclers" | "centres" | "unverified" | "bins" | "needs_pickup";
+type MapFilter = "all" | "recyclers" | "dwcc" | "centres" | "unverified" | "bins" | "needs_pickup";
 
 type NearestItem = {
-  kind: "recycler" | "centre";
+  kind: "recycler" | "centre" | "dwcc";
   id: string | number;
   name: string;
   address: string;
@@ -48,6 +50,7 @@ type NearestItem = {
   badgeLabel: string;
   wardLabel?: string;
   verified: boolean;
+  acceptsEwaste?: boolean;
 };
 
 export default function ExplorePage() {
@@ -58,11 +61,12 @@ export default function ExplorePage() {
 
   const [centres, setCentres] = useState<Centre[]>([]);
   const [recyclers, setRecyclers] = useState<RecyclerRecord[]>([]);
+  const [dwccs, setDwccs] = useState<DwccCentre[]>([]);
   const [bins, setBins] = useState<EwasteBin[]>([]);
   const [wards, setWards] = useState<Ward[]>([]);
 
   const [filter, setFilter] = useState<MapFilter>(
-    ["all", "recyclers", "centres", "unverified", "bins", "needs_pickup"].includes(initialLayer)
+    ["all", "recyclers", "dwcc", "centres", "unverified", "bins", "needs_pickup"].includes(initialLayer)
       ? initialLayer
       : "all"
   );
@@ -70,7 +74,7 @@ export default function ExplorePage() {
   const [corpFilter, setCorpFilter] = useState("All corporations");
   const [selectedWardName, setSelectedWardName] = useState<string>(initialQuery);
   const [showWardBoundaries, setShowWardBoundaries] = useState(true);
-  const [selectedBinId, setSelectedBinId] = useState<number | null>(null);
+  const [selectedBinId, setSelectedBinId] = useState<number | string | null>(null);
   const [manualFocus, setManualFocus] = useState<{ lat: number; lng: number; zoom?: number } | null>(
     null
   );
@@ -84,13 +88,14 @@ export default function ExplorePage() {
   useEffect(() => {
     let active = true;
     const load = () => {
-      Promise.all([fetchCentres(), fetchRecyclers(), fetchBins(), fetchWards()]).then(
-        ([c, r, b, w]) => {
+      Promise.all([fetchCentres(), fetchRecyclers(), fetchBins(), fetchWards(), fetchDwccs()]).then(
+        ([c, r, b, w, d]) => {
           if (!active) return;
           setCentres(c);
           setRecyclers(r);
           setBins(b);
           setWards(w);
+          setDwccs(d);
           if (initialWardParam) {
             const matched = w.find(
               (ward) =>
@@ -137,7 +142,7 @@ export default function ExplorePage() {
   }, [wards, selectedWardName]);
 
   const highFillBinsCount = useMemo(
-    () => bins.filter((b) => b.fill >= 80 || b.status === "needs_pickup").length,
+    () => bins.filter((b) => (b.fill != null && b.fill >= 80) || b.status === "needs_pickup").length,
     [bins]
   );
 
@@ -156,7 +161,14 @@ export default function ExplorePage() {
   }, [wards, corpFilter]);
 
   const filteredBins = useMemo(() => {
-    if (filter === "centres" || filter === "recyclers" || filter === "unverified") return [];
+    if (
+      filter === "centres" ||
+      filter === "recyclers" ||
+      filter === "dwcc" ||
+      filter === "unverified"
+    ) {
+      return [];
+    }
     const q = query.trim().toLowerCase();
     return bins.filter((b) => {
       const matchesWard =
@@ -167,13 +179,22 @@ export default function ExplorePage() {
         b.wardName.toLowerCase().includes(q) ||
         b.address.toLowerCase().includes(q);
       if (!matchesWard || !matchesQuery) return false;
-      if (filter === "needs_pickup") return b.fill >= 80 || b.status === "needs_pickup";
+      if (filter === "needs_pickup") {
+        return (b.fill != null && b.fill >= 80) || b.status === "needs_pickup";
+      }
       return true;
     });
   }, [bins, filter, query, selectedWardName]);
 
   const filteredCentres = useMemo(() => {
-    if (filter === "bins" || filter === "needs_pickup" || filter === "recyclers") return [];
+    if (
+      filter === "bins" ||
+      filter === "needs_pickup" ||
+      filter === "recyclers" ||
+      filter === "dwcc"
+    ) {
+      return [];
+    }
     const q = query.trim().toLowerCase();
     return centres.filter((c) => {
       if (filter === "centres" && (!c.verified || c.verificationStatus === "unverified_listing")) {
@@ -210,8 +231,39 @@ export default function ExplorePage() {
     });
   }, [centres, filter, query, corpFilter, selectedWardName]);
 
+  const filteredDwccs = useMemo(() => {
+    if (filter !== "all" && filter !== "dwcc") return [];
+    const q = query.trim().toLowerCase();
+    return dwccs.filter((d) => {
+      if (corpFilter !== "All corporations" && d.corporation && d.corporation !== corpFilter) {
+        return false;
+      }
+      if (
+        selectedWardName &&
+        d.wardName &&
+        d.wardName.toLowerCase() !== selectedWardName.toLowerCase() &&
+        !d.address.toLowerCase().includes(selectedWardName.toLowerCase())
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        d.name.toLowerCase().includes(q) ||
+        d.address.toLowerCase().includes(q) ||
+        (d.wardName?.toLowerCase().includes(q) ?? false) ||
+        (d.locality?.toLowerCase().includes(q) ?? false)
+      );
+    });
+  }, [dwccs, filter, query, corpFilter, selectedWardName]);
+
   const filteredRecyclers = useMemo(() => {
-    if (filter === "bins" || filter === "needs_pickup" || filter === "centres" || filter === "unverified") {
+    if (
+      filter === "bins" ||
+      filter === "needs_pickup" ||
+      filter === "centres" ||
+      filter === "dwcc" ||
+      filter === "unverified"
+    ) {
       return [];
     }
     const q = query.trim().toLowerCase();
@@ -250,7 +302,7 @@ export default function ExplorePage() {
   );
 
   const selectedBin = useMemo(
-    () => bins.find((b) => b.id === selectedBinId) ?? null,
+    () => bins.find((b) => selectedBinId != null && String(b.id) === String(selectedBinId)) ?? null,
     [bins, selectedBinId]
   );
 
@@ -259,9 +311,12 @@ export default function ExplorePage() {
     if (activeWardRecord?.centroidLat && activeWardRecord?.centroidLng) {
       return { lat: activeWardRecord.centroidLat, lng: activeWardRecord.centroidLng, zoom: 13 };
     }
-    if (selectedWardName && filteredBins.length > 0) {
-      const avgLat = filteredBins.reduce((s, b) => s + b.lat, 0) / filteredBins.length;
-      const avgLng = filteredBins.reduce((s, b) => s + b.lng, 0) / filteredBins.length;
+    const geocodedBins = filteredBins.filter(
+      (b): b is EwasteBin & { lat: number; lng: number } => b.lat != null && b.lng != null
+    );
+    if (selectedWardName && geocodedBins.length > 0) {
+      const avgLat = geocodedBins.reduce((s, b) => s + b.lat, 0) / geocodedBins.length;
+      const avgLng = geocodedBins.reduce((s, b) => s + b.lng, 0) / geocodedBins.length;
       return { lat: avgLat, lng: avgLng, zoom: 13 };
     }
     return null;
@@ -311,8 +366,25 @@ export default function ExplorePage() {
       });
     }
 
+    for (const d of dwccs) {
+      if (!d.acceptsEwaste || d.lat == null || d.lng == null) continue;
+      items.push({
+        kind: "dwcc",
+        id: d.id,
+        name: d.name,
+        address: d.address,
+        lat: d.lat,
+        lng: d.lng,
+        distanceKm: haversineDistanceKm(userLocation.lat, userLocation.lng, d.lat, d.lng),
+        badgeLabel: "BBMP DWCC · E-Waste Drop-Off",
+        wardLabel: d.wardName ? `GBA Ward #${d.wardNumber ?? ""} ${d.wardName}`.trim() : undefined,
+        verified: true,
+        acceptsEwaste: d.acceptsEwaste,
+      });
+    }
+
     return items.sort((a, b) => a.distanceKm - b.distanceKm).slice(0, 6);
-  }, [userLocation, verifiedCentres, recyclers]);
+  }, [userLocation, verifiedCentres, recyclers, dwccs]);
 
   function handleRequestGps() {
     setGeoError("");
@@ -463,11 +535,20 @@ export default function ExplorePage() {
       <div className="toolbar" style={{ marginTop: -8, marginBottom: 18 }}>
         {(
           [
-            ["all", `All mapped (${bins.length + mappedRecyclerCount + centres.filter((c) => c.lat != null).length})`],
+            [
+              "all",
+              `All mapped (${
+                bins.filter((b) => b.lat != null).length +
+                mappedRecyclerCount +
+                centres.filter((c) => c.lat != null).length +
+                dwccs.filter((d) => d.lat != null).length
+              })`,
+            ],
+            ["bins", `Real Bins (${bins.length})`],
             ["recyclers", `CPCB Recyclers (${recyclers.length})`],
-            ["centres", `Verified Centres (${verifiedCentres.length})`],
+            ["centres", `Collection Centres (${verifiedCentres.length})`],
+            ["dwcc", `BBMP DWCC (${dwccs.length})`],
             ["unverified", `Unverified (${unverifiedCentres.length})`],
-            ["bins", `Bins (${bins.length})`],
             ["needs_pickup", `High fill (${highFillBinsCount})`],
           ] as const
         ).map(([key, label]) => (
@@ -506,16 +587,18 @@ export default function ExplorePage() {
         onSelectWard={handleSelectWard}
         centres={filteredCentres}
         recyclers={geocodedFilteredRecyclers}
+        dwccs={filteredDwccs}
         bins={filteredBins}
         showCentres={filter === "all" || filter === "centres" || filter === "unverified"}
         showRecyclers={filter === "all" || filter === "recyclers"}
+        showDwccs={filter === "all" || filter === "dwcc"}
         showBins={filter === "all" || filter === "bins" || filter === "needs_pickup"}
         userLocation={userLocation}
         selectedBinId={selectedBinId}
         focusTarget={focusTarget}
         onSelectBin={(bin) => setSelectedBinId(bin.id)}
         enablePlaceSearch={true}
-        searchPlaceholder="Search Bengaluru locality or landmark…"
+        searchPlaceholder="Search Bengaluru locality…"
         onPlaceSelect={(place) => {
           setUserLocation({ lat: place.lat, lng: place.lng });
           setGeoLabel(place.address || place.name || "Searched place");
@@ -525,25 +608,22 @@ export default function ExplorePage() {
 
       <div className="map-legend">
         <span>
-          <i className="legend-dot forest" /> Collection centre (Green)
+          <i className="legend-dot green" /> Verified e-waste bin (Green)
         </span>
         <span>
-          <i className="legend-dot sky" /> CPCB Verified Recycler (Blue · {geocodedFilteredRecyclers.length})
+          <i className="legend-dot sky" /> CPCB authorized recycler (Blue · {geocodedFilteredRecyclers.length})
         </span>
         <span>
-          <i className="legend-dot unverified" /> Unverified facility (Grey · {unverifiedCentres.length})
+          <i className="legend-dot orange" /> BBMP DWCC centre (Orange · {filteredDwccs.filter((d) => d.lat != null).length})
         </span>
         <span>
-          <i className="legend-dot lime" /> Selected GBA ward / Reference
+          <i className="legend-dot purple" /> Collection centre (Purple · {verifiedCentres.length})
         </span>
         <span>
-          <i className="legend-dot green" /> Bin &lt;50%
+          <i className="legend-dot grey" /> Historical / Unverified (Grey)
         </span>
         <span>
-          <i className="legend-dot amber" /> Bin 50–79%
-        </span>
-        <span>
-          <i className="legend-dot red" /> Bin ≥80%
+          <i className="legend-dot red" /> Inactive / ≥80% Pickup (Red)
         </span>
       </div>
 
@@ -620,7 +700,15 @@ export default function ExplorePage() {
             {nearestFacilities.map((item) => (
               <div key={`${item.kind}-${item.id}`} className="nearest-result-item">
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
-                  <span className={`tag ${item.kind === "recycler" ? "sky" : ""}`}>
+                  <span
+                    className={`tag ${
+                      item.kind === "recycler"
+                        ? "sky"
+                        : item.kind === "dwcc"
+                          ? "yellow"
+                          : ""
+                    }`}
+                  >
                     {item.badgeLabel}
                   </span>
                   <strong className="mono-num" style={{ color: "#a3e635", fontSize: 13 }}>
@@ -956,30 +1044,100 @@ export default function ExplorePage() {
         </Reveal>
       )}
 
-      {/* Community / Operational E-Waste Bins */}
+      {/* BBMP Dry Waste Collection Centres (DWCC) */}
+      {(filter === "all" || filter === "dwcc") && (
+        <Reveal delayMs={45}>
+          <div className="section" style={{ paddingTop: 10 }}>
+            <h2>BBMP Dry Waste Collection Centres · DWCC ({filteredDwccs.length})</h2>
+            <p className="muted" style={{ marginTop: 0, marginBottom: 16, fontSize: 14 }}>
+              Verified municipal DWCC facilities across Bengaluru. Centres accepting e-waste are
+              explicitly badged; dry-waste-only nodes include municipal e-waste routing guidance.
+            </p>
+            {filteredDwccs.length === 0 ? (
+              <p className="muted">No BBMP DWCC facilities match the active filters.</p>
+            ) : (
+              <div className="grid3">
+                {filteredDwccs.map((d) => (
+                  <InteractiveTiltCard className="card card-interactive" key={d.id}>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                      <span
+                        className={`tag ${d.acceptsEwaste ? "" : "yellow"}`}
+                        style={d.acceptsEwaste ? { borderColor: "rgba(249, 115, 22, 0.5)", color: "#fdba74" } : undefined}
+                      >
+                        {d.acceptsEwaste ? "BBMP DWCC · Accepts E-Waste" : "BBMP DWCC · Dry Waste Only"}
+                      </span>
+                      <span className="small">
+                        {d.wardName
+                          ? `Ward #${d.wardNumber ?? ""} · ${d.wardName}`
+                          : d.locality || "Bengaluru"}
+                      </span>
+                    </div>
+                    <h3 style={{ marginTop: 12, fontSize: 16 }}>{d.name}</h3>
+                    <p style={{ fontSize: 13 }}>{d.address}</p>
+                    {d.ewasteRoutingNote && (
+                      <div className="small" style={{ color: "#fdba74", marginBottom: 8 }}>
+                        {d.ewasteRoutingNote}
+                      </div>
+                    )}
+                    <div className="small" style={{ marginBottom: 10 }}>
+                      {d.operatorName ? `Operator: ${d.operatorName} · ` : ""}
+                      {d.dataSource}
+                    </div>
+                    {d.lat != null && d.lng != null && (
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          className="preset-btn"
+                          onClick={() => setManualFocus({ lat: d.lat!, lng: d.lng!, zoom: 15 })}
+                        >
+                          Focus pin
+                        </button>
+                        <a
+                          className="preset-btn"
+                          href={buildGoogleMapsDirectionsUrl(d.lat, d.lng, userLocation)}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ gap: 5 }}
+                        >
+                          <span>Directions</span>
+                          <ExternalLink size={12} />
+                        </a>
+                      </div>
+                    )}
+                  </InteractiveTiltCard>
+                ))}
+              </div>
+            )}
+          </div>
+        </Reveal>
+      )}
+
+      {/* Community / Real Bengaluru E-Waste Bins */}
       {(filter === "all" || filter === "bins" || filter === "needs_pickup") && (
         <Reveal delayMs={60}>
           <div className="section" style={{ paddingTop: 10 }}>
-            <h2>Operational E-Waste Bins ({filteredBins.length})</h2>
+            <h2>Real Bengaluru E-Waste Bins ({filteredBins.length})</h2>
             {filteredBins.length === 0 ? (
               <p className="muted">
-                No operational e-waste bin fill readings recorded yet. Initial operational readings
-                start at 0 until residents or administrators log active smart bins.
+                No real Bengaluru e-waste bin records match the active filter.
               </p>
             ) : (
               <div className="grid3">
                 {filteredBins.map((b) => {
-                  const isSelected = selectedBinId === b.id;
+                  const isSelected =
+                    selectedBinId != null && String(selectedBinId) === String(b.id);
+                  const isHistorical = b.verificationStatus === "HISTORICAL";
                   return (
                     <InteractiveTiltCard
                       className={`card card-interactive ${isSelected ? "bin-card-selected" : ""}`}
-                      key={b.id}
+                      key={String(b.id)}
                       onClick={() => setSelectedBinId(b.id)}
                       style={{ cursor: "pointer" }}
                     >
-                      <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
                         <span className="small" style={{ color: "#6ee7b7", fontWeight: 700 }}>
                           {b.wardName}
+                          {b.verificationStatus === "HISTORICAL" ? " · Historical" : ""}
                         </span>
                         <span
                           className={`tag ${
@@ -987,10 +1145,14 @@ export default function ExplorePage() {
                               ? "red"
                               : b.fill != null && b.fill >= 50
                                 ? "yellow"
-                                : ""
+                                : isHistorical
+                                  ? "yellow"
+                                  : ""
                           }`}
                         >
-                          <span className="mono-num">{formatFillLabel(b.fill)}</span>
+                          <span className="mono-num">
+                            {b.fill != null ? `${b.fill}%` : "Awaiting measurement"}
+                          </span>
                         </span>
                       </div>
                       <h3 style={{ marginTop: 10 }}>{b.name}</h3>
@@ -1011,7 +1173,7 @@ export default function ExplorePage() {
                         />
                       </div>
                       <div className="small" style={{ marginBottom: 14 }}>
-                        {b.wasteTypes} · Updated by {b.updatedBy}
+                        {b.wasteTypes} · Source: {b.dataSource}
                       </div>
                       <div
                         style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
@@ -1045,12 +1207,12 @@ export default function ExplorePage() {
         <strong>Data Transparency &amp; Verification Notice:</strong> Ward boundaries represent the
         official Greater Bengaluru Authority (GBA) 2025 369-ward delimitation across 5 city
         corporations (OpenCity / Bharatlas CC0-1.0) and are kept strictly separate from older BBMP
-        boundaries. Authorized recyclers are sourced live from the CPCB EPR E-Waste Portal
-        (51 Karnataka records; 50 geocoded via OSM Nominatim, 1 address-only). KSPCB collection
-        centres are kept distinct from CPCB recyclers and unverified listings; automated download of
-        the OpenCity KSPCB KML is currently blocked by Cloudflare Turnstile (HTTP 403) and requires
-        manual KML upload in the Admin Console. Operational bin counts and fill percentages start at
-        0 with zero fabricated telemetry.
+        boundaries. Authorized recyclers are sourced from the CPCB EPR E-Waste Portal (51
+        Karnataka records; 50 geocoded via OSM Nominatim, 1 address-only). Publicly documented
+        Bengaluru drop-off bins (Croma active network + historical bE-Responsible civic bins),
+        KSPCB collection centres, and BBMP DWCCs are verified against official directories. Fill
+        levels remain null (&ldquo;Fill level unavailable – awaiting measurement&rdquo;) until
+        verified physical measurements or approved resident reports are logged.
       </div>
     </div>
   );

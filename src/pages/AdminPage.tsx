@@ -4,6 +4,7 @@ import {
   Building2,
   CheckCircle2,
   Database,
+  Download,
   FileUp,
   LogOut,
   MapPin,
@@ -25,8 +26,11 @@ import {
   deleteWard,
   fetchBins,
   fetchCentres,
+  fetchDwccs,
   fetchImportLogs,
+  fetchLocationSources,
   fetchPickups,
+  fetchProposedPoints,
   fetchRecyclers,
   fetchReports,
   fetchWards,
@@ -41,16 +45,20 @@ import {
   updateReportStatus,
   type AuthUser,
 } from "@/lib/api";
-import type {
-  BinReport,
-  BinStatus,
-  Centre,
-  DataImportLog,
-  EwasteBin,
-  PickupBooking,
-  PickupStatus,
-  RecyclerRecord,
-  Ward,
+import {
+  type BinReport,
+  type BinStatus,
+  type Centre,
+  type DataImportLog,
+  type DwccCentre,
+  type EwasteBin,
+  type LocationSource,
+  type PickupBooking,
+  type PickupStatus,
+  type ProposedCollectionPoint,
+  type RecyclerRecord,
+  type Ward,
+  formatFillLabel,
 } from "@/lib/data";
 import { showToast } from "@/lib/toast";
 
@@ -78,7 +86,10 @@ export default function AdminPage() {
   // Operational state
   const [bins, setBins] = useState<EwasteBin[]>([]);
   const [centres, setCentres] = useState<Centre[]>([]);
+  const [dwccs, setDwccs] = useState<DwccCentre[]>([]);
   const [recyclers, setRecyclers] = useState<RecyclerRecord[]>([]);
+  const [locationSources, setLocationSources] = useState<LocationSource[]>([]);
+  const [proposedPoints, setProposedPoints] = useState<ProposedCollectionPoint[]>([]);
   const [importLogs, setImportLogs] = useState<DataImportLog[]>([]);
   const [reports, setReports] = useState<BinReport[]>([]);
   const [pickups, setPickups] = useState<PickupBooking[]>([]);
@@ -94,7 +105,7 @@ export default function AdminPage() {
   const [pickupFilter, setPickupFilter] = useState<PickupFilter>("all");
 
   // Map editor state
-  const [selectedBinId, setSelectedBinId] = useState<number | null>(null);
+  const [selectedBinId, setSelectedBinId] = useState<number | string | null>(null);
   const [draftPin, setDraftPin] = useState<{ lat: number; lng: number } | null>(null);
   const [mapFocusTarget, setMapFocusTarget] = useState<{
     lat: number;
@@ -156,17 +167,23 @@ export default function AdminPage() {
       Promise.all([
         fetchBins(),
         fetchCentres(),
+        fetchDwccs(),
         fetchRecyclers(),
+        fetchLocationSources(),
+        fetchProposedPoints(),
         fetchImportLogs(),
         fetchReports(),
         fetchPickups(),
         fetchWards(),
         hasAdminAccount(),
-      ]).then(([b, c, rec, logs, r, p, w, hasAdmin]) => {
+      ]).then(([b, c, dw, rec, sources, proposed, logs, r, p, w, hasAdmin]) => {
         if (!active) return;
         setBins(b);
         setCentres(c);
+        setDwccs(dw);
         setRecyclers(rec);
+        setLocationSources(sources);
+        setProposedPoints(proposed);
         setImportLogs(logs);
         setReports(r);
         setPickups(p);
@@ -240,11 +257,11 @@ export default function AdminPage() {
     setEditName(bin.name);
     setEditWard(bin.wardName);
     setEditAddress(bin.address);
-    setEditFill(bin.fill);
+    setEditFill(bin.fill ?? 0);
     setEditStatus(bin.status);
     setEditWasteTypes(bin.wasteTypes);
     setActiveTab("map");
-    showToast(`Editing "${bin.name}" (${bin.fill}% full)`, "info");
+    showToast(`Editing "${bin.name}" (${formatFillLabel(bin.fill)})`, "info");
   }
 
   function handleMapClick(lat: number, lng: number) {
@@ -375,7 +392,7 @@ export default function AdminPage() {
         updatedBy: user?.fullName || "Admin",
       });
       setBins(nextBins);
-      if (selectedBinId === bin.id) {
+      if (selectedBinId != null && String(selectedBinId) === String(bin.id)) {
         setEditFill(fill);
         setEditStatus(status);
       }
@@ -870,8 +887,10 @@ export default function AdminPage() {
                 showWardBoundaries={true}
                 bins={bins}
                 centres={centres}
+                dwccs={dwccs}
                 recyclers={recyclers}
                 pickups={visibleAdminPickups}
+                showDwccs={true}
                 showPickups={true}
                 draftPin={draftPin}
                 selectedBinId={selectedBinId}
@@ -881,19 +900,22 @@ export default function AdminPage() {
               />
               <div className="map-legend">
                 <span>
-                  <i className="legend-dot green" /> &lt;50% active bin
-                </span>
-                <span>
-                  <i className="legend-dot amber" /> 50–79% filling
-                </span>
-                <span>
-                  <i className="legend-dot red" /> ≥80% needs pickup
-                </span>
-                <span>
-                  <i className="legend-dot forest" /> Collection centre
+                  <i className="legend-dot green" /> Verified Bin
                 </span>
                 <span>
                   <i className="legend-dot sky" /> CPCB Recycler
+                </span>
+                <span>
+                  <i className="legend-dot orange" /> BBMP DWCC
+                </span>
+                <span>
+                  <i className="legend-dot purple" /> Collection Centre
+                </span>
+                <span>
+                  <i className="legend-dot grey" /> Historical / Unverified
+                </span>
+                <span>
+                  <i className="legend-dot red" /> Inactive / ≥80% Pickup
                 </span>
                 <span>
                   <i className="legend-dot lime" /> Pickup Pin ({visibleAdminPickups.filter((p) => p.lat != null && p.lng != null).length})
@@ -1167,8 +1189,12 @@ export default function AdminPage() {
                   <tbody>
                     {filteredBins.map((b) => (
                       <tr
-                        key={b.id}
-                        className={selectedBinId === b.id ? "leaderboard-row-self" : undefined}
+                        key={String(b.id)}
+                        className={
+                          selectedBinId != null && String(selectedBinId) === String(b.id)
+                            ? "leaderboard-row-self"
+                            : undefined
+                        }
                       >
                         <td>
                           <b>{b.name}</b>
@@ -1176,14 +1202,14 @@ export default function AdminPage() {
                         </td>
                         <td>{b.wardName}</td>
                         <td className="mono-num">
-                          <b>{b.fill}%</b>
+                          <b>{formatFillLabel(b.fill)}</b>
                         </td>
                         <td>
                           <span
                             className={`tag ${
-                              b.status === "needs_pickup" || b.fill >= 80
+                              b.status === "needs_pickup" || (b.fill != null && b.fill >= 80)
                                 ? "red"
-                                : b.fill >= 50
+                                : b.fill != null && b.fill >= 50
                                   ? "yellow"
                                   : ""
                             }`}
@@ -1192,7 +1218,9 @@ export default function AdminPage() {
                               ? "Needs pickup"
                               : b.status === "maintenance"
                                 ? "Maintenance"
-                                : "Active"}
+                                : b.verificationStatus === "HISTORICAL"
+                                  ? "Historical"
+                                  : "Active"}
                           </span>
                         </td>
                         <td>
@@ -1280,7 +1308,7 @@ export default function AdminPage() {
                             {w.recyclersCount ?? 0} rec · {w.centres} ctr · {w.bins} bins
                           </td>
                           <td className="mono-num">
-                            <b>{w.fill}%</b>
+                            <b>{w.fill != null ? `${w.fill}%` : "Awaiting check"}</b>
                           </td>
                           <td>
                             {isCustom ? (
@@ -1890,6 +1918,109 @@ export default function AdminPage() {
                 <li>Syncs cleanly to Supabase when service credentials are configured</li>
               </ul>
             </div>
+          </div>
+
+          <div className="card" style={{ overflowX: "auto" }}>
+            <h2 style={{ marginTop: 0 }}>Real Bengaluru Dataset Audit &amp; CSV Exports</h2>
+            <p className="muted" style={{ fontSize: 13.5 }}>
+              All public civic records verified cleanly without fabricated coordinates or fake telemetry.
+              Active registry: <strong>{bins.length}</strong> real bins ·{" "}
+              <strong>{recyclers.length}</strong> CPCB recyclers ·{" "}
+              <strong>{dwccs.length}</strong> BBMP DWCCs ·{" "}
+              <strong>{centres.length}</strong> collection centres ·{" "}
+              <strong>{wards.length}</strong> GBA 2025 wards.
+            </p>
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginBottom: 18 }}>
+              {[
+                ["bengaluru_real_ewaste_bins.csv", `Real Bins (${bins.length})`],
+                ["bengaluru_real_collection_centres.csv", `Collection Centres (${centres.length})`],
+                ["bengaluru_authorized_recyclers.csv", `CPCB Recyclers (${recyclers.length})`],
+                ["bengaluru_dwcc_centres.csv", `BBMP DWCCs (${dwccs.length})`],
+                ["bengaluru_wards.csv", `GBA 2025 Wards (${wards.length})`],
+                ["bengaluru_bin_fill_readings.csv", "Fill Readings Log (0 fake)"],
+              ].map(([file, label]) => (
+                <a
+                  key={file}
+                  href={`/data/exports/${file}`}
+                  download={file}
+                  className="preset-btn"
+                  style={{ gap: 6, textDecoration: "none" }}
+                >
+                  <Download size={13} />
+                  <span>{label}</span>
+                </a>
+              ))}
+            </div>
+
+            {locationSources.length > 0 && (
+              <>
+                <h3 style={{ marginTop: 10 }}>Verified Bengaluru Open Datasets Registry ({locationSources.length})</h3>
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Dataset / Publisher</th>
+                      <th>Type</th>
+                      <th>Access Status</th>
+                      <th>Records</th>
+                      <th>Audit Notes</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {locationSources.map((src) => (
+                      <tr key={src.id}>
+                        <td>
+                          <b>{src.sourceName}</b>
+                          <div className="small">{src.publisher}</div>
+                        </td>
+                        <td className="small">{src.sourceType}</td>
+                        <td>
+                          <span
+                            className={`tag ${
+                              src.accessStatus === "accessible"
+                                ? ""
+                                : src.accessStatus === "blocked_403"
+                                  ? "yellow"
+                                  : "red"
+                            }`}
+                          >
+                            {src.accessStatus}
+                          </span>
+                        </td>
+                        <td className="mono-num">{src.recordsCount}</td>
+                        <td className="small" style={{ maxWidth: 340 }}>
+                          {src.verificationNotes}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
+
+            {proposedPoints.length > 0 && (
+              <div style={{ marginTop: 18 }}>
+                <h3 style={{ marginTop: 0 }}>
+                  Proposed Civic Expansion Hubs ({proposedPoints.length})
+                </h3>
+                <div className="grid3">
+                  {proposedPoints.map((p) => (
+                    <div className="card" key={p.id} style={{ padding: 14 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: 6 }}>
+                        <span className="tag yellow">{p.status}</span>
+                        <span className="small">{p.category}</span>
+                      </div>
+                      <h4 style={{ margin: "10px 0 4px" }}>{p.pointName}</h4>
+                      <div className="small" style={{ marginBottom: 6 }}>
+                        {p.proposedAddress}
+                      </div>
+                      <div className="small" style={{ color: "#98aea2" }}>
+                        {p.rationale}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="card" style={{ overflowX: "auto" }}>

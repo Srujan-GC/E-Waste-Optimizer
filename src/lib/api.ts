@@ -81,6 +81,7 @@ type AccountRecord = {
 let gbaWardsCache: Ward[] | null = null;
 let cpcbRecyclersCache: RecyclerRecord[] | null = null;
 let kspcbCentresCache: Centre[] | null = null;
+let realBinsCache: EwasteBin[] | null = null;
 let auditLogsCache: DataImportLog[] | null = null;
 
 export function isLiveBackendEnabled(): boolean {
@@ -403,10 +404,13 @@ export async function fetchWards(): Promise<Ward[]> {
         (r.wardId != null && r.wardId === w.id) ||
         (r.wardName && r.wardName.trim().toLowerCase() === w.name.trim().toLowerCase())
     );
+    const measuredBins = wardBins.filter((b) => b.fill != null && Number.isFinite(b.fill));
     const avgFill =
-      wardBins.length > 0
-        ? Math.round(wardBins.reduce((acc, b) => acc + b.fill, 0) / wardBins.length)
-        : 0;
+      measuredBins.length > 0
+        ? Math.round(
+            measuredBins.reduce((acc, b) => acc + (b.fill ?? 0), 0) / measuredBins.length
+          )
+        : null;
     return {
       ...w,
       bins: wardBins.length,
@@ -750,9 +754,70 @@ export async function deleteCentre(id: number | string): Promise<Centre[]> {
 
 // ---------- E-WASTE BINS ----------
 
+async function loadBaseBins(): Promise<EwasteBin[]> {
+  if (realBinsCache) return realBinsCache;
+
+  const sb = getSupabaseClient();
+  if (sb) {
+    const { data, error } = await sb.from("ewaste_bins").select("*").order("id");
+    if (!error && data && data.length > 0) {
+      realBinsCache = data.map((b: Record<string, unknown>) => ({
+        id: String(b.id),
+        binCode: b.bin_code ? String(b.bin_code) : null,
+        name: String(b.bin_name),
+        wardId: b.ward_id != null ? Number(b.ward_id) : null,
+        wardNumber: b.ward_number != null ? Number(b.ward_number) : null,
+        wardName: String(b.ward_name || "Bengaluru"),
+        corporation: b.corporation ? String(b.corporation) : null,
+        address: String(b.address || ""),
+        locality: b.locality ? String(b.locality) : null,
+        pincode: b.pincode ? String(b.pincode) : null,
+        lat: b.latitude != null ? Number(b.latitude) : null,
+        lng: b.longitude != null ? Number(b.longitude) : null,
+        fill: b.fill_level != null ? Number(b.fill_level) : null,
+        status: (b.status as BinStatus) || "active",
+        operationalStatus: (b.operational_status as EwasteBin["operationalStatus"]) || "operational",
+        verificationStatus: (b.verification_status as EwasteBin["verificationStatus"]) || "VERIFIED",
+        category: b.category ? String(b.category) : undefined,
+        wasteTypes: String(b.waste_types || "Mixed household e-waste"),
+        installationDate: b.installation_date ? String(b.installation_date) : null,
+        measurementType: (b.measurement_type as EwasteBin["measurementType"]) || null,
+        sensorId: b.sensor_id ? String(b.sensor_id) : null,
+        measuredAt: b.measured_at ? String(b.measured_at) : null,
+        dataSource: String(b.data_source || "Verified Bengaluru Registry"),
+        sourceUrl: b.source_url ? String(b.source_url) : null,
+        lastVerified: b.last_verified ? String(b.last_verified) : null,
+        confidence: (b.confidence as EwasteBin["confidence"]) || "medium",
+        notes: b.notes ? String(b.notes) : null,
+        dedupHash: b.dedup_hash ? String(b.dedup_hash) : undefined,
+        lastUpdated: String(b.last_updated || new Date().toISOString()),
+        updatedBy: String(b.updated_by || "Verified Real-Data Pipeline"),
+      }));
+      return realBinsCache;
+    }
+  }
+
+  const staticBins = await fetchJsonAsset<EwasteBin[]>("/data/real-ewaste-bins.json", []);
+  realBinsCache = staticBins;
+  return staticBins;
+}
+
 export async function fetchBins(): Promise<EwasteBin[]> {
-  if (!isBackendConfigured) return loadLocalList<EwasteBin>(BINS_STORAGE_KEY);
-  return apiFetch<EwasteBin[]>("/bins");
+  if (isBackendConfigured) return apiFetch<EwasteBin[]>("/bins");
+
+  const [baseBins, localBins] = await Promise.all([
+    loadBaseBins(),
+    Promise.resolve(loadLocalList<EwasteBin>(BINS_STORAGE_KEY)),
+  ]);
+
+  const map = new Map<string, EwasteBin>();
+  for (const b of baseBins) {
+    map.set(String(b.id), b);
+  }
+  for (const b of localBins) {
+    map.set(String(b.id), b);
+  }
+  return Array.from(map.values());
 }
 
 export type CreateBinInput = {
@@ -761,7 +826,7 @@ export type CreateBinInput = {
   address: string;
   lat: number;
   lng: number;
-  fill: number;
+  fill: number | null;
   status: BinStatus;
   wasteTypes: string;
 };
@@ -773,12 +838,19 @@ export async function createBin(input: CreateBinInput): Promise<EwasteBin[]> {
     const created: EwasteBin = {
       id: Date.now(),
       ...input,
+      operationalStatus: input.status === "maintenance" ? "maintenance" : "operational",
+      verificationStatus: "VERIFIED",
+      dataSource: "Admin Map Entry",
+      measurementType: input.fill != null ? "admin_inspection" : null,
+      measuredAt: input.fill != null ? now : null,
+      lastVerified: now,
+      confidence: "high",
       lastUpdated: now,
       updatedBy: getStoredUser()?.fullName || "Admin",
     };
     const next = [created, ...list];
     saveLocalList(BINS_STORAGE_KEY, next);
-    return next;
+    return fetchBins();
   }
   await apiFetch<EwasteBin>("/bins", {
     method: "POST",
@@ -789,32 +861,42 @@ export async function createBin(input: CreateBinInput): Promise<EwasteBin[]> {
 }
 
 export async function updateBin(
-  id: number,
+  id: number | string,
   patch: Partial<Omit<EwasteBin, "id">>
 ): Promise<EwasteBin[]> {
   const now = new Date().toISOString();
   if (!isBackendConfigured) {
-    const list = loadLocalList<EwasteBin>(BINS_STORAGE_KEY).map((b) => {
-      if (b.id !== id) return b;
-      const nextFill = patch.fill ?? b.fill;
-      const autoStatus: BinStatus =
-        patch.status ??
-        (nextFill >= 80
-          ? "needs_pickup"
-          : b.status === "maintenance"
-            ? "maintenance"
-            : "active");
-      return {
-        ...b,
-        ...patch,
-        fill: nextFill,
-        status: autoStatus,
-        lastUpdated: now,
-        updatedBy: patch.updatedBy || getStoredUser()?.fullName || "Admin",
-      };
-    });
-    saveLocalList(BINS_STORAGE_KEY, list);
-    return list;
+    const allBins = await fetchBins();
+    const target = allBins.find((b) => String(b.id) === String(id));
+    if (!target) return allBins;
+
+    const nextFill = patch.fill !== undefined ? patch.fill : target.fill;
+    const autoStatus: BinStatus =
+      patch.status ??
+      (nextFill != null && nextFill >= 80
+        ? "needs_pickup"
+        : target.status === "maintenance"
+          ? "maintenance"
+          : "active");
+
+    const updated: EwasteBin = {
+      ...target,
+      ...patch,
+      fill: nextFill,
+      status: autoStatus,
+      measurementType: nextFill != null ? "admin_inspection" : target.measurementType ?? null,
+      measuredAt: nextFill != null ? now : target.measuredAt ?? null,
+      lastUpdated: now,
+      updatedBy: patch.updatedBy || getStoredUser()?.fullName || "Admin",
+    };
+
+    const localList = loadLocalList<EwasteBin>(BINS_STORAGE_KEY);
+    const existsInLocal = localList.some((b) => String(b.id) === String(id));
+    const nextLocal = existsInLocal
+      ? localList.map((b) => (String(b.id) === String(id) ? updated : b))
+      : [updated, ...localList];
+    saveLocalList(BINS_STORAGE_KEY, nextLocal);
+    return fetchBins();
   }
   await apiFetch<EwasteBin>(`/bins/${id}`, {
     method: "PATCH",
@@ -824,11 +906,13 @@ export async function updateBin(
   return fetchBins();
 }
 
-export async function deleteBin(id: number): Promise<EwasteBin[]> {
+export async function deleteBin(id: number | string): Promise<EwasteBin[]> {
   if (!isBackendConfigured) {
-    const list = loadLocalList<EwasteBin>(BINS_STORAGE_KEY).filter((b) => b.id !== id);
+    const list = loadLocalList<EwasteBin>(BINS_STORAGE_KEY).filter(
+      (b) => String(b.id) !== String(id)
+    );
     saveLocalList(BINS_STORAGE_KEY, list);
-    return list;
+    return fetchBins();
   }
   await apiFetch<void>(`/bins/${id}`, { method: "DELETE" });
   return fetchBins();

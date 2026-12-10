@@ -1,9 +1,9 @@
 [
   {
-    "id": "imp-wards-1796834697951",
+    "id": "imp-wards-1796901334025",
     "datasetName": "GBA Wards Delimitation 2025 (369 Wards)",
     "sourceUrl": "https://data.opencity.in/dataset/gba-wards-delimitation-2025",
-    "importDate": "2026-12-09T16:44:57.372Z",
+    "importDate": "2026-12-10T11:14:20.449Z",
     "recordsImported": 369,
     "recordsUpdated": 0,
     "recordsRejected": 0,
@@ -12,27 +12,51 @@
     "errorDetails": null
   },
   {
-    "id": "imp-cpcb-1796834698814",
+    "id": "imp-recyclers-1796901334025",
     "datasetName": "CPCB Registered E-Waste Recyclers (Karnataka / Bengaluru)",
     "sourceUrl": "https://www.eprewaste.cpcb.gov.in/",
-    "importDate": "2026-12-09T16:44:57.372Z",
+    "importDate": "2026-12-10T11:14:20.449Z",
     "recordsImported": 51,
     "recordsUpdated": 0,
     "recordsRejected": 0,
     "recordsDuplicate": 0,
     "importStatus": "success",
-    "errorDetails": "1 CPCB records retained with null coordinates because source dataset lacks lat/lng and OSM Nominatim returned no unambiguous industrial match."
+    "errorDetails": "1 address-only record preserved with null coordinates."
   },
   {
-    "id": "imp-kspcb-1796834698855",
-    "datasetName": "Karnataka - E-Waste Collection Centres KML (KSPCB)",
-    "sourceUrl": "https://data.opencity.in/dataset/karnataka-waste-collection-recycling-and-processing-centres",
-    "importDate": "2026-12-09T16:44:57.372Z",
-    "recordsImported": 0,
+    "id": "imp-bins-1796901334025",
+    "datasetName": "Real Bengaluru E-Waste Bins (Croma Active + bE-Responsible Historical)",
+    "sourceUrl": "https://citizenmatters.in/bangalore-one-centres-e-waste/",
+    "importDate": "2026-12-10T11:14:20.449Z",
+    "recordsImported": 21,
     "recordsUpdated": 0,
     "recordsRejected": 0,
     "recordsDuplicate": 0,
-    "importStatus": "blocked",
-    "errorDetails": "Automated HTTP download blocked by Cloudflare Turnstile (HTTP 403) on data.opencity.in. Download 'Karnataka - E-Waste Collection Centres KML' manually in a browser and import via Admin Console or --centres-file."
+    "importStatus": "success",
+    "errorDetails": "7 active verified retail bins; 13 historical civic boxes awaiting verification; 0 synthetic fill percentages."
+  },
+  {
+    "id": "imp-centres-1796901334025",
+    "datasetName": "Verified PRO & Authorized E-Waste Collection Centres (Bengaluru)",
+    "sourceUrl": "https://saahas.org/",
+    "importDate": "2026-12-10T11:14:20.449Z",
+    "recordsImported": 7,
+    "recordsUpdated": 0,
+    "recordsRejected": 0,
+    "recordsDuplicate": 0,
+    "importStatus": "success",
+    "errorDetails": null
+  },
+  {
+    "id": "imp-dwcc-1796901334025",
+    "datasetName": "BBMP / BSWML Dry Waste Collection Centres (DWCCs)",
+    "sourceUrl": "https://data.opencity.in/",
+    "importDate": "2026-12-10T11:14:20.449Z",
+    "recordsImported": 12,
+    "recordsUpdated": 0,
+    "recordsRejected": 0,
+    "recordsDuplicate": 0,
+    "importStatus": "success",
+    "errorDetails": "6 DWCCs documented for e-waste drop-off/routing."
   }
 ]

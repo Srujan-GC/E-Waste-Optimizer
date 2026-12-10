@@ -149,16 +149,25 @@ type RoutePreviewInfo = {
 const BENGALURU_CENTER = { lat: 12.9716, lng: 77.5946 };
 
 function getBinColor(bin: EwasteBin): string {
-  if (bin.status === "maintenance") return "#475569";
-  if (bin.status === "needs_pickup" || bin.fill >= 80) return "#f43f5e";
-  if (bin.fill >= 50) return "#f59e0b";
+  if (
+    bin.verificationStatus === "HISTORICAL" ||
+    bin.verificationStatus === "PENDING_VERIFICATION" ||
+    bin.operationalStatus === "awaiting_verification"
+  ) {
+    return "#64748b";
+  }
+  if (bin.operationalStatus === "inactive" || bin.status === "maintenance") return "#ef4444";
+  if (bin.status === "needs_pickup" || (bin.fill != null && bin.fill >= 80)) return "#f43f5e";
+  if (bin.fill != null && bin.fill >= 50) return "#f59e0b";
   return "#10b981";
 }
 
 function formatBinStatus(bin: EwasteBin): string {
+  if (bin.verificationStatus === "HISTORICAL") return "Historical archive";
+  if (bin.operationalStatus === "inactive") return "Inactive";
   if (bin.status === "maintenance") return "Maintenance";
-  if (bin.status === "needs_pickup" || bin.fill >= 80) return "Needs pickup";
-  return "Active";
+  if (bin.status === "needs_pickup" || (bin.fill != null && bin.fill >= 80)) return "Needs pickup";
+  return "Active verified";
 }
 
 function createCentreMarkerElement(verified: boolean, label: string): HTMLDivElement {
@@ -166,26 +175,27 @@ function createCentreMarkerElement(verified: boolean, label: string): HTMLDivEle
   wrap.title = label;
   wrap.style.cursor = "pointer";
   if (verified) {
-    // Green marker for verified E-waste collection centres
+    // Purple marker for verified KSPCB / PRO collection centres
     wrap.style.width = "26px";
     wrap.style.height = "26px";
     wrap.style.borderRadius = "50% 50% 50% 0";
     wrap.style.transform = "rotate(-45deg)";
-    wrap.style.background = "linear-gradient(135deg, #047857, #10b981)";
-    wrap.style.border = "2.5px solid #ecfdf5";
-    wrap.style.boxShadow = "0 4px 14px rgba(16, 185, 129, 0.5)";
+    wrap.style.background = "linear-gradient(135deg, #7c3aed, #a855f7)";
+    wrap.style.border = "2.5px solid #f3e8ff";
+    wrap.style.boxShadow = "0 4px 14px rgba(168, 85, 247, 0.55)";
     wrap.style.display = "flex";
     wrap.style.alignItems = "center";
     wrap.style.justifyContent = "center";
     const dot = document.createElement("span");
-    dot.style.width = "8px";
-    dot.style.height = "8px";
-    dot.style.borderRadius = "999px";
-    dot.style.background = "#ffffff";
     dot.style.transform = "rotate(45deg)";
+    dot.style.color = "#ffffff";
+    dot.style.fontSize = "11px";
+    dot.style.fontWeight = "900";
+    dot.style.fontFamily = "'JetBrains Mono', monospace";
+    dot.textContent = "C";
     wrap.appendChild(dot);
   } else {
-    // Grey marker for unverified facilities
+    // Grey marker for unverified / historical facilities
     wrap.style.width = "24px";
     wrap.style.height = "24px";
     wrap.style.borderRadius = "8px";
@@ -201,6 +211,33 @@ function createCentreMarkerElement(verified: boolean, label: string): HTMLDivEle
     wrap.style.fontFamily = "'JetBrains Mono', monospace";
     wrap.textContent = "?";
   }
+  return wrap;
+}
+
+function createDwccMarkerElement(label: string): HTMLDivElement {
+  // Orange marker for BBMP Dry Waste Collection Centres (DWCC)
+  const wrap = document.createElement("div");
+  wrap.title = label;
+  wrap.style.cursor = "pointer";
+  wrap.style.width = "25px";
+  wrap.style.height = "25px";
+  wrap.style.borderRadius = "50% 50% 50% 0";
+  wrap.style.transform = "rotate(-45deg)";
+  wrap.style.background = "linear-gradient(135deg, #c2410c, #f97316)";
+  wrap.style.border = "2.5px solid #ffedd5";
+  wrap.style.boxShadow = "0 4px 14px rgba(249, 115, 22, 0.55)";
+  wrap.style.display = "flex";
+  wrap.style.alignItems = "center";
+  wrap.style.justifyContent = "center";
+
+  const span = document.createElement("span");
+  span.style.transform = "rotate(45deg)";
+  span.style.color = "#ffffff";
+  span.style.fontWeight = "900";
+  span.style.fontSize = "11px";
+  span.style.fontFamily = "'JetBrains Mono', monospace";
+  span.textContent = "D";
+  wrap.appendChild(span);
   return wrap;
 }
 
@@ -762,6 +799,18 @@ export default function MapView({
     [dwccs]
   );
 
+  const mappedBins = useMemo(
+    () =>
+      bins.filter(
+        (b): b is EwasteBin & { lat: number; lng: number } =>
+          b.lat != null &&
+          b.lng != null &&
+          Number.isFinite(b.lat) &&
+          Number.isFinite(b.lng)
+      ),
+    [bins]
+  );
+
   const mappedPickups = useMemo(
     () =>
       pickups.filter(
@@ -987,10 +1036,17 @@ export default function MapView({
         />
 
         {showBins &&
-          bins.map((bin) => {
+          mappedBins.map((bin) => {
             const bg = getBinColor(bin);
             const isSelected = selectedBinId != null && String(selectedBinId) === String(bin.id);
-            const isCritical = bin.status === "needs_pickup" || bin.fill >= 80;
+            const isCritical =
+              bin.status === "needs_pickup" || (bin.fill != null && bin.fill >= 80);
+            const badgeText =
+              bin.fill != null
+                ? `${bin.fill}%`
+                : bin.verificationStatus === "HISTORICAL"
+                  ? "HIST"
+                  : "BIN";
             return (
               <AdvancedMarker
                 key={`bin-${bin.id}`}
@@ -1030,7 +1086,7 @@ export default function MapView({
                     cursor: "pointer",
                   }}
                 >
-                  {bin.fill}%
+                  {badgeText}
                 </div>
               </AdvancedMarker>
             );

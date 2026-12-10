@@ -27,7 +27,14 @@ import {
   X,
 } from "lucide-react";
 import type { AuthUser } from "@/lib/api";
-import type { BinReport, Centre, EwasteBin, PickupBooking, Ward } from "@/lib/data";
+import {
+  type BinReport,
+  type Centre,
+  type EwasteBin,
+  type PickupBooking,
+  type Ward,
+  formatFillLabel,
+} from "@/lib/data";
 import { AnimatedNumber, Reveal } from "@/components/ScrollReveal";
 import {
   InteractiveTiltCard,
@@ -111,7 +118,7 @@ export default function InteractiveDataDashboard({
   const [queueSearch, setQueueSearch] = useState("");
   const [queueSort, setQueueSort] = useState<QueueSort>("fill_desc");
   const [filtersOpen, setFiltersOpen] = useState(true);
-  const [expandedBinId, setExpandedBinId] = useState<number | null>(null);
+  const [expandedBinId, setExpandedBinId] = useState<number | string | null>(null);
 
   const corporations = useMemo(
     () => [
@@ -141,10 +148,10 @@ export default function InteractiveDataDashboard({
       }
       if (!matchesStream(b.wasteTypes, streamFilter)) return false;
       if (statusScope === "attention") {
-        return b.fill >= dispatchThreshold || b.status !== "active";
+        return (b.fill ?? 0) >= dispatchThreshold || b.status !== "active";
       }
       if (statusScope === "resolved") {
-        return b.fill < dispatchThreshold && b.status === "active";
+        return (b.fill ?? 0) < dispatchThreshold && b.status === "active";
       }
       return true;
     });
@@ -175,16 +182,17 @@ export default function InteractiveDataDashboard({
   }, [pickups, allowedWardNames, streamFilter, statusScope]);
 
   const avgFill = useMemo(() => {
-    if (filteredBins.length === 0) return 0;
+    const measured = filteredBins.filter((b) => b.fill != null);
+    if (measured.length === 0) return 0;
     return Math.round(
-      filteredBins.reduce((sum, b) => sum + b.fill, 0) / filteredBins.length
+      measured.reduce((sum, b) => sum + (b.fill ?? 0), 0) / measured.length
     );
   }, [filteredBins]);
 
   const dispatchReadyBins = useMemo(
     () =>
       filteredBins.filter(
-        (b) => b.fill >= dispatchThreshold || b.status === "needs_pickup"
+        (b) => (b.fill != null && b.fill >= dispatchThreshold) || b.status === "needs_pickup"
       ),
     [filteredBins, dispatchThreshold]
   );
@@ -223,9 +231,10 @@ export default function InteractiveDataDashboard({
 
     for (const b of filteredBins) {
       const key = b.wardName.trim().toLowerCase();
+      const fillVal = b.fill;
       const existing = names.get(key);
       if (existing) {
-        existing.fills.push(b.fill);
+        if (fillVal != null) existing.fills.push(fillVal);
       } else if (
         corpFilter === "All corporations" &&
         (wardFilter === "All wards" || wardFilter === b.wardName)
@@ -233,7 +242,7 @@ export default function InteractiveDataDashboard({
         names.set(key, {
           wardName: b.wardName,
           corporation: "Bengaluru",
-          fills: [b.fill],
+          fills: fillVal != null ? [fillVal] : [],
           centres: 0,
         });
       }
@@ -286,11 +295,13 @@ export default function InteractiveDataDashboard({
 
   const healthBuckets = useMemo(() => {
     const total = filteredBins.length;
-    const nominal = filteredBins.filter((b) => b.fill < 50).length;
+    const nominal = filteredBins.filter((b) => b.fill != null && b.fill < 50).length;
     const filling = filteredBins.filter(
-      (b) => b.fill >= 50 && b.fill < dispatchThreshold
+      (b) => b.fill != null && b.fill >= 50 && b.fill < dispatchThreshold
     ).length;
-    const critical = filteredBins.filter((b) => b.fill >= dispatchThreshold).length;
+    const critical = filteredBins.filter(
+      (b) => (b.fill != null && b.fill >= dispatchThreshold) || b.status === "needs_pickup"
+    ).length;
     const pct = (count: number) => (total === 0 ? 0 : Math.round((count / total) * 100));
     return [
       {
@@ -324,9 +335,9 @@ export default function InteractiveDataDashboard({
         b.wasteTypes.toLowerCase().includes(q)
     );
     return [...matched].sort((a, b) => {
-      if (queueSort === "fill_asc") return a.fill - b.fill;
+      if (queueSort === "fill_asc") return (a.fill ?? -1) - (b.fill ?? -1);
       if (queueSort === "ward_asc") return a.wardName.localeCompare(b.wardName);
-      return b.fill - a.fill;
+      return (b.fill ?? -1) - (a.fill ?? -1);
     });
   }, [filteredBins, queueSearch, queueSort]);
 
@@ -411,10 +422,14 @@ export default function InteractiveDataDashboard({
       `"${b.name.replace(/"/g, '""')}"`,
       `"${b.wardName.replace(/"/g, '""')}"`,
       `"${b.address.replace(/"/g, '""')}"`,
-      String(b.fill),
+      b.fill != null ? String(b.fill) : "Awaiting measurement",
       b.status,
       `"${b.wasteTypes.replace(/"/g, '""')}"`,
-      b.fill >= dispatchThreshold ? "Dispatch Ready" : "Below Threshold",
+      b.fill != null && b.fill >= dispatchThreshold
+        ? "Dispatch Ready"
+        : b.fill == null
+          ? "Awaiting measurement"
+          : "Below Threshold",
     ]);
     const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -1154,9 +1169,16 @@ export default function InteractiveDataDashboard({
                 </thead>
                 <tbody>
                   {queueRows.map((b) => {
-                    const ready = b.fill >= dispatchThreshold || b.status === "needs_pickup";
-                    const approaching = !ready && b.fill >= 50;
-                    const barColor = ready ? "#f43f5e" : approaching ? "#f59e0b" : "#10b981";
+                    const ready = (b.fill != null && b.fill >= dispatchThreshold) || b.status === "needs_pickup";
+                    const approaching = !ready && b.fill != null && b.fill >= 50;
+                    const unmeasured = b.fill == null && b.status !== "needs_pickup";
+                    const barColor = unmeasured
+                      ? "#64748b"
+                      : ready
+                        ? "#f43f5e"
+                        : approaching
+                          ? "#f59e0b"
+                          : "#10b981";
                     const isExpanded = expandedBinId === b.id;
                     return (
                       <Fragment key={b.id}>
@@ -1177,12 +1199,12 @@ export default function InteractiveDataDashboard({
                             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                               <span
                                 className="mono-num"
-                                style={{ fontWeight: 700, minWidth: 40 }}
+                                style={{ fontWeight: 700, minWidth: 40, fontSize: unmeasured ? 11 : 13 }}
                               >
-                                {b.fill}%
+                                {formatFillLabel(b.fill)}
                               </span>
                               <div className="progress" style={{ flex: 1, margin: 0 }}>
-                                <span style={{ width: `${b.fill}%`, background: barColor }} />
+                                <span style={{ width: `${b.fill ?? 0}%`, background: barColor }} />
                               </div>
                             </div>
                           </td>
@@ -1196,7 +1218,9 @@ export default function InteractiveDataDashboard({
                                 ? "Dispatch ready"
                                 : approaching
                                   ? "Approaching"
-                                  : "Nominal"}
+                                  : unmeasured
+                                    ? "Awaiting check"
+                                    : "Nominal"}
                             </span>
                           </td>
                           <td onClick={(e) => e.stopPropagation()}>

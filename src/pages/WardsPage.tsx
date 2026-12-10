@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { AnimatedNumber, Reveal } from "@/components/ScrollReveal";
 import { InteractiveTiltCard } from "@/components/MotionPrimitives";
 import { DATA_CHANGE_EVENT, fetchWards } from "@/lib/api";
-import type { Ward } from "@/lib/data";
+import { type Ward, formatFillLabel } from "@/lib/data";
 
 type WardSort = "number" | "name" | "facilities" | "fill";
 const PAGE_SIZE = 36;
@@ -69,7 +69,7 @@ export default function WardsPage() {
         return facB - facA || (a.wardNumber ?? a.id) - (b.wardNumber ?? b.id);
       }
       if (sortBy === "fill") {
-        return b.fill - a.fill || (a.wardNumber ?? a.id) - (b.wardNumber ?? b.id);
+        return (b.fill ?? -1) - (a.fill ?? -1) || (a.wardNumber ?? a.id) - (b.wardNumber ?? b.id);
       }
       return (a.wardNumber ?? a.id) - (b.wardNumber ?? b.id);
     });
@@ -216,15 +216,25 @@ export default function WardsPage() {
                     <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
                       <span>Operational bin fill</span>
                       <b className="mono-num">
-                        <AnimatedNumber value={w.fill} suffix="%" />
+                        {w.fill != null ? (
+                          <AnimatedNumber value={w.fill} suffix="%" />
+                        ) : (
+                          <span style={{ fontSize: 11.5, color: "#98aea2" }}>{formatFillLabel(w.fill)}</span>
+                        )}
                       </b>
                     </div>
                     <div className="progress">
                       <span
                         style={{
-                          width: w.fill + "%",
+                          width: (w.fill ?? 0) + "%",
                           background:
-                            w.fill >= 80 ? "#f43f5e" : w.fill >= 50 ? "#f59e0b" : "#10b981",
+                            w.fill == null
+                              ? "#64748b"
+                              : w.fill >= 80
+                                ? "#f43f5e"
+                                : w.fill >= 50
+                                  ? "#f59e0b"
+                                  : "#10b981",
                         }}
                       />
                     </div>

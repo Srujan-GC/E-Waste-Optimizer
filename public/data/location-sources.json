@@ -1,0 +1,74 @@
+[
+  {
+    "id": "src-gba-2025",
+    "sourceKey": "gba_wards_2025",
+    "sourceName": "Greater Bengaluru Authority (GBA) 369-Ward Delimitation 2025",
+    "publisher": "OpenCity / Greater Bengaluru Authority",
+    "sourceType": "ward_boundaries_geojson",
+    "sourceUrl": "https://data.opencity.in/dataset/gba-wards-delimitation-2025",
+    "accessStatus": "accessible",
+    "recordsCount": 369,
+    "verificationNotes": "369 active GBA wards across 5 city corporations with full boundary polygons; kept strictly separate from legacy BBMP wards.",
+    "lastCheckedAt": "2026-12-10T11:14:20.449Z"
+  },
+  {
+    "id": "src-cpcb-epr",
+    "sourceKey": "cpcb_epr_recyclers",
+    "sourceName": "CPCB Registered E-Waste Recyclers API (Karnataka / Bengaluru)",
+    "publisher": "Central Pollution Control Board (CPCB)",
+    "sourceType": "authorized_recyclers_api",
+    "sourceUrl": "https://eprewaste.cpcb.gov.in/",
+    "accessStatus": "accessible",
+    "recordsCount": 51,
+    "verificationNotes": "Live JSON list parsed cleanly; OSM Nominatim geocoded 50/51 records (1 address-only). CPCB getCollectionCenterList endpoint returns HTTP 401.",
+    "lastCheckedAt": "2026-12-10T11:14:20.449Z"
+  },
+  {
+    "id": "src-kspcb-opencity",
+    "sourceKey": "kspcb_opencity_kml",
+    "sourceName": "Karnataka Waste Collection, Recycling and Processing Centres (KML)",
+    "publisher": "KSPCB via OpenCity",
+    "sourceType": "collection_centres_kml",
+    "sourceUrl": "https://data.opencity.in/dataset/karnataka-waste-collection-recycling-and-processing-centres",
+    "accessStatus": "blocked_403",
+    "recordsCount": 0,
+    "verificationNotes": "Automated download blocked by Cloudflare Turnstile (HTTP 403). Manual KML upload supported inside Admin Console.",
+    "lastCheckedAt": "2026-12-10T11:14:20.449Z"
+  },
+  {
+    "id": "src-croma-ewaste",
+    "sourceKey": "croma_retail_bins",
+    "sourceName": "Croma Official In-Store E-Waste Recycling Drop-Off Bins",
+    "publisher": "Infiniti Retail Ltd. (Croma)",
+    "sourceType": "retail_ewaste_bins",
+    "sourceUrl": "https://www.croma.com/lp-croma-e-waste",
+    "accessStatus": "accessible",
+    "recordsCount": 8,
+    "verificationNotes": "Operational Bengaluru retail EPR collection bins; no public IoT fill telemetry API available.",
+    "lastCheckedAt": "2026-12-10T11:14:20.449Z"
+  },
+  {
+    "id": "src-beresponsible-citizenmatters",
+    "sourceKey": "beresponsible_2017_bins",
+    "sourceName": "bE-Responsible Bangalore One & India Post E-Waste Drop Boxes",
+    "publisher": "Citizen Matters / Saahas / ENSYDE / BBMP",
+    "sourceType": "historical_civic_bins",
+    "sourceUrl": "https://citizenmatters.in/bangalore-one-centres-e-waste/",
+    "accessStatus": "accessible",
+    "recordsCount": 13,
+    "verificationNotes": "Published civic directory from 2017–2018; all 13 boxes marked HISTORICAL / awaiting_verification pending active field confirmation.",
+    "lastCheckedAt": "2026-12-10T11:14:20.449Z"
+  },
+  {
+    "id": "src-iudx-telemetry",
+    "sourceKey": "iudx_bengaluru_bin_telemetry",
+    "sourceName": "IUDX Smart City Open Data Catalogue (Bin Fill-Level Probe)",
+    "publisher": "India Urban Data Exchange (IUDX)",
+    "sourceType": "iot_sensor_api_probe",
+    "sourceUrl": "https://api.catalogue.iudx.org.in/iudx/cat/v1/search",
+    "accessStatus": "unavailable_timeout",
+    "recordsCount": 0,
+    "verificationNotes": "Verified via catalogue search: 0 public Bengaluru e-waste bin fill-level IoT streams exist; fill percentages remain NULL until admin inspection.",
+    "lastCheckedAt": "2026-12-10T11:14:20.449Z"
+  }
+]

@@ -13,24 +13,21 @@ export default function MapLoader(props: MapViewProps) {
       : undefined;
 
   return (
-    <div className="map-shell" style={heightStyle}>
-      <Suspense
-        fallback={
-          <div
-            className="map-shell"
-            style={{
-              ...(heightStyle ?? {}),
-              display: "grid",
-              placeItems: "center",
-              border: 0,
-            }}
-          >
-            <EcosystemLoader label="Initializing Google Maps · E-Waste Finder…" />
-          </div>
-        }
-      >
-        <MapView {...props} />
-      </Suspense>
-    </div>
+    <Suspense
+      fallback={
+        <div
+          className="map-shell"
+          style={{
+            ...(heightStyle ?? {}),
+            display: "grid",
+            placeItems: "center",
+          }}
+        >
+          <EcosystemLoader label="Initializing Google Maps · E-Waste Finder…" />
+        </div>
+      }
+    >
+      <MapView {...props} />
+    </Suspense>
   );
 }
