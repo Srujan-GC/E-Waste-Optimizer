@@ -7,9 +7,8 @@
  *   node scripts/ingest-bengaluru-data.mjs --centres-file /path/to/karnataka-ewaste-collection-centres.kml
  *   node scripts/ingest-bengaluru-data.mjs --skip-geocode
  *
- * Environment (optional Supabase batch push):
- *   SUPABASE_URL=https://xxx.supabase.co
- *   SUPABASE_SERVICE_ROLE_KEY=eyJ...
+ * Database import:
+ *   npm run db:import
  */
 
 import fs from "node:fs";
@@ -576,112 +575,12 @@ async function main() {
   fs.writeFileSync(path.join(OUT_DIR, "import-audit.json"), JSON.stringify(logs, null, 2));
 
   // -----------------------------------------------------------------------
-  // 4. OPTIONAL SUPABASE BATCH UPSERT (when SUPABASE_URL & KEY exist)
+  // 4. PostgreSQL Import Note
   // -----------------------------------------------------------------------
-  const sbUrl = process.env.SUPABASE_URL?.trim();
-  const sbKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-  if (sbUrl && sbKey) {
-    console.log("4/4 Pushing batches to Supabase PostgreSQL...");
-    const { createClient } = await import("@supabase/supabase-js");
-    const sb = createClient(sbUrl, sbKey, { auth: { persistSession: false } });
-
-    const chunked = (arr, size = 50) => {
-      const out = [];
-      for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
-      return out;
-    };
-
-    for (const batch of chunked(wards, 40)) {
-      const payload = batch.map((w) => ({
-        ward_number: w.wardNumber,
-        ward_name: w.name,
-        corporation: w.corporation,
-        zone: w.zone,
-        division: w.division,
-        subdivision: w.subdivision,
-        assembly_constituency: w.assemblyConstituency,
-        population: w.population,
-        boundary_geojson: w.boundaryGeojson,
-        centroid_latitude: w.centroidLat,
-        centroid_longitude: w.centroidLng,
-        source: w.source,
-        source_url: w.sourceUrl,
-        last_updated: w.lastUpdated,
-      }));
-      const { error } = await sb
-        .from("wards")
-        .upsert(payload, { onConflict: "ward_number,corporation" });
-      if (error) throw new Error(`Supabase wards upsert error: ${error.message}`);
-    }
-
-    for (const batch of chunked(recyclers, 50)) {
-      const payload = batch.map((r) => ({
-        recycler_name: r.recyclerName,
-        registered_address: r.registeredAddress,
-        district: r.district,
-        state: r.state,
-        latitude: r.latitude,
-        longitude: r.longitude,
-        installed_capacity_mta: r.installedCapacityMta,
-        contact_number: r.contactNumber,
-        email: r.email,
-        registration_status: r.registrationStatus,
-        authorization_source: r.authorizationSource,
-        coordinate_source: r.coordinateSource,
-        source_url: r.sourceUrl,
-        last_verified: r.lastVerified,
-        dedup_hash: r.dedupHash,
-      }));
-      const { error } = await sb
-        .from("recyclers")
-        .upsert(payload, { onConflict: "dedup_hash" });
-      if (error) throw new Error(`Supabase recyclers upsert error: ${error.message}`);
-    }
-
-    if (collectionCentres.length > 0) {
-      for (const batch of chunked(collectionCentres, 50)) {
-        const payload = batch.map((c) => ({
-          centre_name: c.name,
-          address: c.address,
-          latitude: c.lat,
-          longitude: c.lng,
-          district: c.district,
-          corporation: c.corporation,
-          contact_number: c.contactNumber,
-          centre_type: c.type,
-          verification_status: c.verificationStatus,
-          coordinate_source: c.coordinateSource,
-          source: c.source,
-          source_url: c.sourceUrl,
-          last_verified: c.lastVerified,
-          dedup_hash: c.dedupHash,
-        }));
-        const { error } = await sb
-          .from("collection_centres")
-          .upsert(payload, { onConflict: "dedup_hash" });
-        if (error) throw new Error(`Supabase collection_centres upsert error: ${error.message}`);
-      }
-    }
-
-    await sb.from("data_import_logs").insert(
-      logs.map((l) => ({
-        dataset_name: l.datasetName,
-        source_url: l.sourceUrl,
-        import_date: l.importDate,
-        records_imported: l.recordsImported,
-        records_updated: l.recordsUpdated,
-        records_rejected: l.recordsRejected,
-        records_duplicate: l.recordsDuplicate,
-        import_status: l.importStatus,
-        error_details: l.errorDetails,
-      }))
-    );
-
-    const { count: wardCount } = await sb.from("wards").select("id", { count: "exact", head: true });
-    const { count: recCount } = await sb.from("recyclers").select("id", { count: "exact", head: true });
-    console.log(`   Verified Supabase rows -> wards: ${wardCount}, recyclers: ${recCount}`);
+  if (process.env.DATABASE_URL?.trim()) {
+    console.log("4/4 Datasets saved to public/data/. Run `npm run db:import` to load into PostgreSQL.");
   } else {
-    console.log("4/4 SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY not set; verified JSON datasets saved to public/data/.");
+    console.log("4/4 Datasets saved to public/data/. Configure DATABASE_URL and run `npm run db:import` to load PostgreSQL.");
   }
 }
 

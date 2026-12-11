@@ -1,18 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { Check, Circle, Eye, EyeOff, KeyRound, Loader2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { Check, Circle, Eye, EyeOff, KeyRound } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import { evaluatePasswordStrength, mapAuthError } from "@/lib/authRules";
-import { getSupabaseClient } from "@/lib/supabase";
 import { showToast } from "@/lib/toast";
 
 export default function ResetPasswordPage() {
-  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { updatePassword, supabaseConfigured } = useAuth();
+  const { user, loading, updatePassword, authConfigured, authConfigMessage } = useAuth();
 
-  const [ready, setReady] = useState(false);
-  const [sessionError, setSessionError] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -21,43 +17,6 @@ export default function ResetPasswordPage() {
   const [done, setDone] = useState(false);
 
   const strength = useMemo(() => evaluatePasswordStrength(password), [password]);
-
-  useEffect(() => {
-    let active = true;
-
-    async function verifyRecoverySession() {
-      const sb = getSupabaseClient();
-      if (!sb) {
-        if (active) {
-          setSessionError("Supabase credentials are not configured.");
-          setReady(true);
-        }
-        return;
-      }
-
-      const code = searchParams.get("code");
-      if (code) {
-        const { error: exchangeErr } = await sb.auth.exchangeCodeForSession(code);
-        if (exchangeErr && active) {
-          setSessionError(mapAuthError(exchangeErr.message).message);
-        }
-      } else {
-        const { data } = await sb.auth.getSession();
-        if (!data.session && active) {
-          setSessionError(
-            "This password reset session has expired or is invalid. Request a new password reset link."
-          );
-        }
-      }
-
-      if (active) setReady(true);
-    }
-
-    verifyRecoverySession();
-    return () => {
-      active = false;
-    };
-  }, [searchParams]);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -93,20 +52,26 @@ export default function ResetPasswordPage() {
             <KeyRound size={20} />
           </span>
           <div>
-            <span className="eyebrow">Account Recovery</span>
+            <span className="eyebrow">Account Security</span>
             <h1 style={{ fontSize: 24, margin: "2px 0 0" }}>Set a new password</h1>
           </div>
         </div>
 
-        {!ready ? (
-          <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "20px 0" }}>
-            <Loader2 size={18} className="spin" />
-            <span className="muted">Validating reset link…</span>
-          </div>
-        ) : !supabaseConfigured || sessionError ? (
+        {loading ? (
+          <p className="muted">Checking your session…</p>
+        ) : !authConfigured ? (
           <div>
             <div className="auth-error" role="alert" style={{ marginBottom: 18 }}>
-              {sessionError || "Supabase authentication is not configured."}
+              {authConfigMessage || "PostgreSQL database is not configured."}
+            </div>
+            <Link className="btn" to="/login">
+              Return to Sign in
+            </Link>
+          </div>
+        ) : !user ? (
+          <div>
+            <div className="auth-error" role="alert" style={{ marginBottom: 18 }}>
+              Please sign in via Google SSO or your current credentials before updating your account password.
             </div>
             <Link className="btn" to="/login">
               Return to Sign in

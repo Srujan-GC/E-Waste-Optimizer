@@ -59,7 +59,10 @@ export default function AuthPortal({ initialMode = "login" }: { initialMode?: Au
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const {
-    supabaseConfigured,
+    authConfigured,
+    googleOAuthConfigured,
+    authConfigMessage,
+    refreshUser,
     signInWithEmail,
     signUpWithEmail,
     signInWithGoogle,
@@ -169,9 +172,16 @@ export default function AuthPortal({ initialMode = "login" }: { initialMode?: Au
     setGoogleLoading(true);
     try {
       await signInWithGoogle(nextPath);
+      const profile = await refreshUser();
+      if (profile) {
+        showToast(`Signed in as ${profile.fullName}`);
+        const dest = profile.role === "ADMIN" && nextPath === "/dashboard" ? "/admin" : nextPath;
+        navigate(dest, { replace: true });
+      }
     } catch (err) {
       const classified = mapAuthError(err);
       setError(classified.message);
+    } finally {
       setGoogleLoading(false);
     }
   }
@@ -457,11 +467,9 @@ export default function AuthPortal({ initialMode = "login" }: { initialMode?: Au
               </p>
             </div>
 
-            {!supabaseConfigured && (
+            {(!authConfigured || !googleOAuthConfigured) && authConfigMessage && (
               <div className="auth-notice-warn" role="note">
-                Supabase credentials are not configured yet. Add{" "}
-                <code>NEXT_PUBLIC_SUPABASE_URL</code> and <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code>{" "}
-                to activate Google SSO and account sign-in.
+                {authConfigMessage}
               </div>
             )}
 

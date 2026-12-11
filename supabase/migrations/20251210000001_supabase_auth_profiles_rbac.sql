@@ -8,6 +8,21 @@ create extension if not exists pgcrypto;
 -- =========================================================================
 -- 1. PROFILES TABLE UPGRADE (Linked strictly to auth.users)
 -- =========================================================================
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  full_name text not null default '',
+  email text,
+  avatar_url text,
+  phone_number text,
+  role text not null default 'RESIDENT',
+  corporation text,
+  ward_number integer,
+  ward_name text not null default 'Bengaluru',
+  points integer not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 alter table public.profiles
   add column if not exists email text,
   add column if not exists avatar_url text,
@@ -27,11 +42,15 @@ begin
   end if;
 end $$;
 
+update public.profiles
+set role = upper(trim(role))
+where role is not null and role <> upper(trim(role));
+
 alter table public.profiles
   drop constraint if exists profiles_role_check;
 
 alter table public.profiles
-  add constraint profiles_role_check check (role in ('RESIDENT', 'ADMIN'));
+  add constraint profiles_role_check check (upper(role) in ('RESIDENT', 'ADMIN'));
 
 create unique index if not exists idx_profiles_email_uniq
   on public.profiles (lower(email)) where email is not null;
@@ -185,13 +204,25 @@ as $$
     select 1
     from public.profiles p
     where p.id = auth.uid()
-      and p.role = 'ADMIN'
+      and upper(p.role) = 'ADMIN'
   );
 $$;
 
 -- =========================================================================
--- 5. EXTEND BIN_REPORTS & REWARDS FOR USER OWNERSHIP
+-- 5. EXTEND BIN_REPORTS, PICKUP_REQUESTS & REWARDS FOR USER OWNERSHIP
 -- =========================================================================
+create table if not exists public.bin_reports (
+  id uuid primary key default gen_random_uuid(),
+  ward_name text not null,
+  bin_location text not null,
+  reported_fill integer check (reported_fill between 0 and 100),
+  waste_type text,
+  photo_url text,
+  notes text,
+  review_status text default 'pending',
+  created_at timestamptz default now()
+);
+
 alter table public.bin_reports
   add column if not exists user_id uuid references auth.users(id) on delete set null,
   add column if not exists reporter_email text,
@@ -199,6 +230,31 @@ alter table public.bin_reports
 
 create index if not exists idx_bin_reports_user_id on public.bin_reports (user_id);
 create index if not exists idx_bin_reports_status on public.bin_reports (review_status);
+
+create table if not exists public.pickup_requests (
+  id uuid primary key default gen_random_uuid(),
+  resident_name text not null,
+  phone text not null,
+  address text not null,
+  ward_name text not null,
+  waste_category text,
+  preferred_date date,
+  notes text,
+  status text default 'pending',
+  created_at timestamptz default now()
+);
+
+alter table public.pickup_requests
+  add column if not exists user_id uuid references auth.users(id) on delete set null;
+
+create table if not exists public.rewards (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references public.profiles(id) on delete cascade,
+  points integer not null,
+  reason text not null,
+  verified boolean default false,
+  created_at timestamptz default now()
+);
 
 create index if not exists idx_rewards_user_id on public.rewards (user_id);
 
@@ -209,7 +265,7 @@ create or replace view public.community_leaderboard as
     coalesce(nullif(trim(ward_name), ''), 'Bengaluru') as ward,
     coalesce(points, 0) as points
   from public.profiles
-  where role = 'RESIDENT'
+  where upper(role) = 'RESIDENT'
   order by points desc, created_at asc
   limit 20;
 
@@ -236,7 +292,7 @@ create policy "Users insert own resident profile"
   to authenticated
   with check (
     auth.uid() = id
-    and role = 'RESIDENT'
+    and upper(role) = 'RESIDENT'
     and coalesce(points, 0) = 0
   );
 
@@ -246,7 +302,12 @@ create policy "Users update own profile"
   for update
   to authenticated
   using (auth.uid() = id)
-  with check (auth.uid() = id);
+  with check (
+    auth.uid() = id
+    and upper(role) = (
+      select upper(p.role) from public.profiles p where p.id = auth.uid()
+    )
+  );
 
 -- B. pickup_requests (add Admin read & update policies alongside existing resident policies)
 alter table public.pickup_requests enable row level security;
@@ -302,29 +363,24 @@ create policy "Admins manage rewards"
   using (public.is_admin())
   with check (public.is_admin());
 
--- E. Admin write policies on wards, recyclers, data_import_logs
-drop policy if exists "Admins manage wards" on public.wards;
-create policy "Admins manage wards"
-  on public.wards
-  for all
-  to authenticated
-  using (public.is_admin())
-  with check (public.is_admin());
+-- E. Admin write policies on GIS tables (applied safely when GIS migration has created them)
+do $$
+begin
+  if to_regclass('public.wards') is not null then
+    execute 'drop policy if exists "Admins manage wards" on public.wards';
+    execute 'create policy "Admins manage wards" on public.wards for all to authenticated using (public.is_admin()) with check (public.is_admin())';
+  end if;
 
-drop policy if exists "Admins manage recyclers" on public.recyclers;
-create policy "Admins manage recyclers"
-  on public.recyclers
-  for all
-  to authenticated
-  using (public.is_admin())
-  with check (public.is_admin());
+  if to_regclass('public.recyclers') is not null then
+    execute 'drop policy if exists "Admins manage recyclers" on public.recyclers';
+    execute 'create policy "Admins manage recyclers" on public.recyclers for all to authenticated using (public.is_admin()) with check (public.is_admin())';
+  end if;
 
-drop policy if exists "Admins insert import logs" on public.data_import_logs;
-create policy "Admins insert import logs"
-  on public.data_import_logs
-  for insert
-  to authenticated
-  with check (public.is_admin());
+  if to_regclass('public.data_import_logs') is not null then
+    execute 'drop policy if exists "Admins insert import logs" on public.data_import_logs';
+    execute 'create policy "Admins insert import logs" on public.data_import_logs for insert to authenticated with check (public.is_admin())';
+  end if;
+end $$;
 
 -- =========================================================================
 -- 7. SERVER-VERIFIED ADMIN RPCs FOR POINTS AWARDS

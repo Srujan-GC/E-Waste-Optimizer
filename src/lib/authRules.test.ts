@@ -8,7 +8,10 @@ import {
   mapAuthError,
   normalizeAppRole,
   sanitizeRedirectPath,
+  validateDatabaseEnv,
+  validateGoogleOAuthEnv,
 } from "./authRules";
+import { checkRateLimit } from "./rateLimit";
 
 test("isValidEmail validates standard emails and rejects malformed inputs", () => {
   assert.equal(isValidEmail("resident@bengaluru.in"), true);
@@ -42,14 +45,15 @@ test("sanitizeRedirectPath blocks open redirects and auth loops", () => {
 });
 
 test("mapAuthError handles invalid credentials, unverified email, rate limits, and OAuth cancellation", () => {
-  assert.equal(mapAuthError("Invalid login credentials").code, "invalid_credentials");
+  assert.equal(mapAuthError("Invalid email or password").code, "invalid_credentials");
   const unverified = mapAuthError("Email not confirmed");
   assert.equal(unverified.code, "email_not_confirmed");
   assert.equal(unverified.canResendVerification, true);
-  assert.equal(mapAuthError("User already registered").code, "already_registered");
+  assert.equal(mapAuthError("An account with this email already exists").code, "already_registered");
   assert.equal(mapAuthError("access_denied: User denied access").code, "oauth_cancelled");
-  assert.equal(mapAuthError("Email rate limit exceeded (429)").code, "rate_limited");
-  assert.equal(mapAuthError("OTP_expired or invalid flow state").code, "expired_code");
+  assert.equal(mapAuthError("Too many requests (429)").code, "rate_limited");
+  assert.equal(mapAuthError("OAuth state expired").code, "expired_code");
+  assert.equal(mapAuthError("DATABASE_URL is not configured yet").code, "database_unavailable");
 });
 
 test("normalizeAppRole and canAccessRoute prevent client privilege escalation", () => {
@@ -63,25 +67,55 @@ test("normalizeAppRole and canAccessRoute prevent client privilege escalation", 
   assert.equal(canAccessRoute(null, "RESIDENT"), false);
 });
 
-test("extractUserProfileFields pulls Google SSO metadata safely and enforces DB role", () => {
-  const profile = extractUserProfileFields(
-    {
-      id: "user-123",
-      email: "TestUser@Gmail.com",
-      email_confirmed_at: "2026-12-10T10:00:00Z",
-      app_metadata: { provider: "google" },
-      user_metadata: {
-        name: "Asha Rao",
-        picture: "https://lh3.googleusercontent.com/a/avatar.png",
-        role: "ADMIN", // Ignored because profileRow does not grant ADMIN
-      },
-    },
-    null
-  );
-  assert.equal(profile.fullName, "Asha Rao");
-  assert.equal(profile.email, "testuser@gmail.com");
-  assert.equal(profile.avatarUrl, "https://lh3.googleusercontent.com/a/avatar.png");
-  assert.equal(profile.role, "RESIDENT");
-  assert.equal(profile.emailVerified, true);
-  assert.equal(profile.provider, "google");
+test("extractUserProfileFields normalizes Prisma User fields safely and enforces DB role", () => {
+  const resident = extractUserProfileFields({
+    id: "user-123",
+    email: "TestUser@Gmail.com",
+    name: "Asha Rao",
+    image: "https://lh3.googleusercontent.com/a/avatar.png",
+    role: "RESIDENT",
+    wardName: "Koramangala",
+    ecoPoints: 150,
+    emailVerified: new Date("2026-12-10T10:00:00Z"),
+    provider: "google",
+  });
+  assert.equal(resident.fullName, "Asha Rao");
+  assert.equal(resident.email, "testuser@gmail.com");
+  assert.equal(resident.avatarUrl, "https://lh3.googleusercontent.com/a/avatar.png");
+  assert.equal(resident.role, "RESIDENT");
+  assert.equal(resident.points, 150);
+  assert.equal(resident.emailVerified, true);
+  assert.equal(resident.provider, "google");
+
+  const admin = extractUserProfileFields({
+    id: "admin-1",
+    email: "gcsrujan000@gmail.com",
+    name: "Admin User",
+    role: "ADMIN",
+  });
+  assert.equal(admin.role, "ADMIN");
+});
+
+test("validateDatabaseEnv and validateGoogleOAuthEnv detect missing, placeholder, invalid, and ready credentials", () => {
+  assert.equal(validateDatabaseEnv("").status, "missing");
+  assert.equal(validateDatabaseEnv("postgresql://postgres:your_password@localhost:5432/db").status, "placeholder");
+  assert.equal(validateDatabaseEnv("mysql://localhost:3306/db").status, "invalid_url");
+  const readyDb = validateDatabaseEnv("postgresql://postgres:realpass@localhost:5432/ewaste_bengaluru");
+  assert.equal(readyDb.configured, true);
+  assert.equal(readyDb.status, "ready");
+
+  assert.equal(validateGoogleOAuthEnv("", "").status, "missing");
+  assert.equal(validateGoogleOAuthEnv("your_client_id", "your_secret").status, "placeholder");
+  const readyOAuth = validateGoogleOAuthEnv("12345.apps.googleusercontent.com", "GOCSPX-secret");
+  assert.equal(readyOAuth.configured, true);
+  assert.equal(readyOAuth.status, "ready");
+});
+
+test("checkRateLimit enforces rolling window thresholds cleanly", () => {
+  const now = 1_700_000_000_000;
+  const key = `unit-test-${Math.random()}`;
+  assert.equal(checkRateLimit(key, 2, 1000, now).allowed, true);
+  assert.equal(checkRateLimit(key, 2, 1000, now + 100).allowed, true);
+  assert.equal(checkRateLimit(key, 2, 1000, now + 200).allowed, false);
+  assert.equal(checkRateLimit(key, 2, 1000, now + 1100).allowed, true);
 });

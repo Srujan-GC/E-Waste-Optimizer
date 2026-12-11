@@ -1,16 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import {
   clearSession,
-  ensureSupabaseProfile,
   fetchCurrentUser,
+  fetchServerHealth,
   loginResident,
   registerResident,
-  setMemoryAuthState,
   type AuthResponse,
   type AuthUser,
 } from "@/lib/api";
 import { mapAuthError, sanitizeRedirectPath } from "@/lib/authRules";
-import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabase";
 
 type UpdateProfileInput = {
   fullName: string;
@@ -23,7 +21,9 @@ type UpdateProfileInput = {
 type AuthContextValue = {
   user: AuthUser | null;
   loading: boolean;
-  supabaseConfigured: boolean;
+  authConfigured: boolean;
+  googleOAuthConfigured: boolean;
+  authConfigMessage: string;
   refreshUser: () => Promise<AuthUser | null>;
   signInWithEmail: (email: string, password: string) => Promise<AuthResponse>;
   signUpWithEmail: (params: {
@@ -47,7 +47,9 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
-  const supabaseConfigured = isSupabaseConfigured();
+  const [authConfigured, setAuthConfigured] = useState(true);
+  const [googleOAuthConfigured, setGoogleOAuthConfigured] = useState(true);
+  const [authConfigMessage, setAuthConfigMessage] = useState("");
 
   const refreshUser = useCallback(async () => {
     const current = await fetchCurrentUser();
@@ -57,61 +59,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    const sb = getSupabaseClient();
-
     const init = async () => {
       try {
-        const current = await fetchCurrentUser();
-        if (active) {
-          setUser(current);
+        const health = await fetchServerHealth();
+        if (!active) return;
+        setAuthConfigured(health.authConfigured);
+        setGoogleOAuthConfigured(health.googleOAuthConfigured);
+        setAuthConfigMessage(health.authMessage);
+
+        if (health.dbConfigured) {
+          const current = await fetchCurrentUser();
+          if (active) setUser(current);
+        } else {
+          setUser(null);
         }
       } finally {
-        if (active) {
-          setLoading(false);
-        }
+        if (active) setLoading(false);
       }
     };
-
     init();
-
-    if (!sb) {
-      return () => {
-        active = false;
-      };
-    }
-
-    const { data: authSub } = sb.auth.onAuthStateChange(async (event, session) => {
-      if (!active) return;
-
-      if (event === "SIGNED_OUT" || !session?.user) {
-        setMemoryAuthState(null, null);
-        setUser(null);
-        setLoading(false);
-        return;
-      }
-
-      if (
-        event === "SIGNED_IN" ||
-        event === "TOKEN_REFRESHED" ||
-        event === "USER_UPDATED" ||
-        event === "PASSWORD_RECOVERY"
-      ) {
-        try {
-          const synced = await ensureSupabaseProfile(session.user);
-          if (!active) return;
-          setMemoryAuthState(synced, session.access_token);
-          setUser(synced);
-        } catch {
-          // Keep current session state on transient profile fetch failure
-        } finally {
-          if (active) setLoading(false);
-        }
-      }
-    });
-
     return () => {
       active = false;
-      authSub.subscription.unsubscribe();
     };
   }, []);
 
@@ -144,145 +112,132 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
-  const signInWithGoogle = useCallback(async (nextPath = "/dashboard") => {
-    const sb = getSupabaseClient();
-    if (!sb) {
-      throw new Error(
-        "Supabase credentials are not configured. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY to sign in with Google."
+  const signInWithGoogle = useCallback(
+    async (nextPath = "/dashboard") => {
+      const safeNext = sanitizeRedirectPath(nextPath, "/dashboard");
+      const res = await fetch(`/api/auth/url?next=${encodeURIComponent(safeNext)}`, {
+        credentials: "include",
+      });
+      const payload = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+      if (!res.ok || !payload.url) {
+        throw new Error(payload.error || "Google OAuth 2.0 is not configured on the server.");
+      }
+
+      const popup = window.open(
+        payload.url,
+        "ewaste_google_oauth",
+        "width=520,height=640,menubar=no,toolbar=no,location=yes"
       );
-    }
-    const safeNext = sanitizeRedirectPath(nextPath, "/dashboard");
-    const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`;
 
-    const { error } = await sb.auth.signInWithOAuth({
-      provider: "google",
-      options: {
-        redirectTo,
-        queryParams: {
-          prompt: "select_account",
-        },
-      },
-    });
+      if (!popup) {
+        // Fallback to full-page navigation when popups are blocked
+        window.location.assign(payload.url);
+        return;
+      }
 
-    if (error) {
-      throw new Error(mapAuthError(error.message).message);
-    }
-  }, []);
+      await new Promise<void>((resolve, reject) => {
+        let settled = false;
+        const cleanup = () => {
+          window.removeEventListener("message", onMessage);
+          window.clearInterval(pollTimer);
+        };
 
-  const resendVerificationEmail = useCallback(async (email: string) => {
-    const sb = getSupabaseClient();
-    if (!sb) {
-      throw new Error("Supabase is not configured.");
-    }
-    const { error } = await sb.auth.resend({
-      type: "signup",
-      email: email.trim().toLowerCase(),
-      options: {
-        emailRedirectTo: `${window.location.origin}/auth/callback?next=/dashboard`,
-      },
-    });
-    if (error) {
-      throw new Error(mapAuthError(error.message).message);
-    }
+        const onMessage = async (event: MessageEvent) => {
+          if (event.origin !== window.location.origin) return;
+          const data = event.data as { type?: string; message?: string } | null;
+          if (!data || !data.type) return;
+
+          if (data.type === "OAUTH_AUTH_SUCCESS") {
+            settled = true;
+            cleanup();
+            try {
+              await refreshUser();
+              resolve();
+            } catch (err) {
+              reject(err);
+            }
+          } else if (data.type === "OAUTH_AUTH_ERROR") {
+            settled = true;
+            cleanup();
+            reject(new Error(data.message || "Google sign-in did not complete."));
+          }
+        };
+
+        const pollTimer = window.setInterval(async () => {
+          if (popup.closed && !settled) {
+            settled = true;
+            cleanup();
+            const current = await refreshUser();
+            if (current) {
+              resolve();
+            } else {
+              reject(new Error("Google sign-in was cancelled."));
+            }
+          }
+        }, 350);
+
+        window.addEventListener("message", onMessage);
+      });
+    },
+    [refreshUser]
+  );
+
+  const resendVerificationEmail = useCallback(async () => {
+    throw new Error("Self-registered accounts are verified immediately. Sign in with your email and password or Google SSO.");
   }, []);
 
   const sendPasswordReset = useCallback(async (email: string) => {
-    const sb = getSupabaseClient();
-    if (!sb) {
-      throw new Error(
-        "Supabase credentials are not configured. Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY to send reset emails."
-      );
-    }
-    const { error } = await sb.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
-      redirectTo: `${window.location.origin}/reset-password`,
+    const res = await fetch("/api/auth/forgot-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ email: email.trim().toLowerCase() }),
     });
-    if (error) {
-      throw new Error(mapAuthError(error.message).message);
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) {
+      throw new Error(data.error || "Password recovery email relay is not configured.");
     }
   }, []);
 
   const updatePassword = useCallback(async (newPassword: string) => {
-    const sb = getSupabaseClient();
-    if (!sb) {
-      throw new Error("Supabase is not configured.");
-    }
-    const { error } = await sb.auth.updateUser({ password: newPassword });
-    if (error) {
-      throw new Error(mapAuthError(error.message).message);
+    const res = await fetch("/api/auth/password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ newPassword }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) {
+      throw new Error(mapAuthError(data.error || "Could not update password.").message);
     }
   }, []);
 
-  const updateProfile = useCallback(
-    async (input: UpdateProfileInput): Promise<AuthUser> => {
-      const sb = getSupabaseClient();
-      if (!sb) {
-        throw new Error("Supabase is not configured.");
-      }
-      const { data: userRes, error: authErr } = await sb.auth.getUser();
-      if (authErr || !userRes.user) {
-        throw new Error("Please sign in again to update your profile.");
-      }
-
-      const trimmedName = input.fullName.trim();
-      const trimmedPhone = input.phoneNumber.trim();
-      const trimmedWard = input.wardName.trim() || "Bengaluru";
-
-      const { error: profileErr } = await sb
-        .from("profiles")
-        .update({
-          full_name: trimmedName,
-          phone_number: trimmedPhone,
-          ward_name: trimmedWard,
-          corporation: input.corporation ?? null,
-          ward_number: input.wardNumber ?? null,
-        })
-        .eq("id", userRes.user.id);
-
-      if (profileErr) {
-        throw new Error(profileErr.message || "Could not update profile.");
-      }
-
-      await sb.auth.updateUser({
-        data: {
-          full_name: trimmedName,
-          phone_number: trimmedPhone,
-          ward_name: trimmedWard,
-          corporation: input.corporation ?? null,
-        },
-      });
-
-      const refreshed = await fetchCurrentUser();
-      if (!refreshed) {
-        throw new Error("Profile updated, but failed to refresh session.");
-      }
-      setUser(refreshed);
-      return refreshed;
-    },
-    []
-  );
+  const updateProfile = useCallback(async (input: UpdateProfileInput): Promise<AuthUser> => {
+    const res = await fetch("/api/profile", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(input),
+    });
+    const data = (await res.json().catch(() => ({}))) as { user?: AuthUser; error?: string };
+    if (!res.ok || !data.user) {
+      throw new Error(data.error || "Could not update profile.");
+    }
+    setUser(data.user);
+    return data.user;
+  }, []);
 
   const deleteAccount = useCallback(async (confirmation: string) => {
-    const sb = getSupabaseClient();
-    let accessToken = "";
-    if (sb) {
-      const { data } = await sb.auth.getSession();
-      accessToken = data.session?.access_token || "";
-    }
-
     const res = await fetch("/api/account/delete", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-      },
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
       body: JSON.stringify({ confirmation }),
     });
-
     const payload = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) {
       throw new Error(payload.error || "Could not delete account.");
     }
-
     await clearSession();
     setUser(null);
   }, []);
@@ -297,7 +252,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       value={{
         user,
         loading,
-        supabaseConfigured,
+        authConfigured,
+        googleOAuthConfigured,
+        authConfigMessage,
         refreshUser,
         signInWithEmail,
         signUpWithEmail,

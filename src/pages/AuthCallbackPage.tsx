@@ -3,13 +3,12 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 import { mapAuthError, sanitizeRedirectPath } from "@/lib/authRules";
-import { getSupabaseClient } from "@/lib/supabase";
 import { showToast } from "@/lib/toast";
 
 export default function AuthCallbackPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { refreshUser } = useAuth();
+  const { refreshUser, authConfigMessage } = useAuth();
 
   const [status, setStatus] = useState<"loading" | "success" | "error">("loading");
   const [errorMessage, setErrorMessage] = useState("");
@@ -20,7 +19,6 @@ export default function AuthCallbackPage() {
     async function completeCallback() {
       const oauthError = searchParams.get("error");
       const oauthErrorDescription = searchParams.get("error_description");
-      const code = searchParams.get("code");
       const nextTarget = sanitizeRedirectPath(searchParams.get("next"), "/dashboard");
 
       if (oauthError) {
@@ -32,33 +30,13 @@ export default function AuthCallbackPage() {
         return;
       }
 
-      const sb = getSupabaseClient();
-      if (!sb) {
-        if (active) {
-          setStatus("error");
-          setErrorMessage(
-            "Supabase credentials are not configured in this environment. Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY."
-          );
-        }
-        return;
-      }
-
       try {
-        // Check if session already exchanged automatically by detectSessionInUrl
-        const { data: existingSession } = await sb.auth.getSession();
-        if (!existingSession.session) {
-          if (!code) {
-            throw new Error("Missing authorization code in callback request.");
-          }
-          const { error: exchangeError } = await sb.auth.exchangeCodeForSession(code);
-          if (exchangeError) {
-            throw new Error(exchangeError.message);
-          }
-        }
-
         const profileUser = await refreshUser();
         if (!profileUser) {
-          throw new Error("Authentication succeeded, but session could not be established.");
+          throw new Error(
+            authConfigMessage ||
+              "No active PostgreSQL session found. Please sign in again via Google SSO or email."
+          );
         }
 
         if (!active) return;
@@ -81,7 +59,7 @@ export default function AuthCallbackPage() {
     return () => {
       active = false;
     };
-  }, [navigate, refreshUser, searchParams]);
+  }, [authConfigMessage, navigate, refreshUser, searchParams]);
 
   return (
     <section className="auth-shell">
@@ -95,7 +73,7 @@ export default function AuthCallbackPage() {
             />
             <h1 style={{ fontSize: 22, margin: "0 0 8px" }}>Completing sign-in…</h1>
             <p className="muted" style={{ margin: 0 }}>
-              Verifying your authentication code and syncing your E-Waste Finder profile.
+              Verifying your session cookie and syncing your E-Waste Finder profile.
             </p>
           </>
         )}

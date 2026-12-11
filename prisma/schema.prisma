@@ -1,0 +1,535 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  RESIDENT
+  ADMIN
+}
+
+enum BinOperationalStatus {
+  operational
+  awaiting_verification
+  inactive
+  maintenance
+}
+
+enum EntityVerificationStatus {
+  VERIFIED
+  ADDRESS_IDENTIFIED
+  PENDING_VERIFICATION
+  HISTORICAL
+  INACTIVE
+}
+
+enum PickupStatus {
+  pending
+  scheduled
+  completed
+  cancelled
+}
+
+enum ReportReviewStatus {
+  pending
+  verified
+  resolved
+}
+
+model User {
+  id            String    @id @default(uuid()) @db.Uuid
+  name          String    @default("")
+  email         String    @unique
+  emailVerified DateTime? @map("email_verified") @db.Timestamptz(6)
+  image         String?
+  passwordHash  String?   @map("password_hash")
+  phoneNumber   String?   @map("phone_number")
+  role          UserRole  @default(RESIDENT)
+  corporation   String?
+  wardNumber    Int?      @map("ward_number")
+  wardName      String    @default("Bengaluru") @map("ward_name")
+  ecoPoints     Int       @default(0) @map("eco_points")
+  provider      String    @default("google")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  accounts           Account[]
+  sessions           Session[]
+  pickupRequests     PickupRequest[]
+  binReports         BinReport[]
+  userRewards        UserReward[]
+  rewardTransactions RewardTransaction[]
+  adminAuditLogs     AdminAuditLog[]
+
+  @@index([role])
+  @@index([wardName])
+  @@map("users")
+}
+
+model Account {
+  id                String   @id @default(uuid()) @db.Uuid
+  userId            String   @map("user_id") @db.Uuid
+  type              String   @default("oauth")
+  provider          String
+  providerAccountId String   @map("provider_account_id")
+  refreshToken      String?  @map("refresh_token")
+  accessToken       String?  @map("access_token")
+  expiresAt         Int?     @map("expires_at")
+  tokenType         String?  @map("token_type")
+  scope             String?
+  idToken           String?  @map("id_token")
+  sessionState      String?  @map("session_state")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Session {
+  id               String   @id @default(uuid()) @db.Uuid
+  sessionTokenHash String   @unique @map("session_token_hash")
+  userId           String   @map("user_id") @db.Uuid
+  expiresAt        DateTime @map("expires_at") @db.Timestamptz(6)
+  userAgent        String?  @map("user_agent")
+  ipAddress        String?  @map("ip_address")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model VerificationToken {
+  id         String   @id @default(uuid()) @db.Uuid
+  identifier String
+  tokenHash  String   @unique @map("token_hash")
+  purpose    String   @default("email_verification")
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([identifier, tokenHash])
+  @@index([expiresAt])
+  @@map("verification_tokens")
+}
+
+model Corporation {
+  id        Int      @id @default(autoincrement())
+  code      String   @unique
+  name      String   @unique
+  source    String   @default("Greater Bengaluru Authority (GBA) Delimitation 2025")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  wards Ward[]
+
+  @@map("corporations")
+}
+
+model Ward {
+  id                   Int      @id @default(autoincrement())
+  wardNumber           Int      @map("ward_number")
+  wardName             String   @map("ward_name")
+  corporationId        Int?     @map("corporation_id")
+  corporation          String
+  zone                 String?
+  division             String?
+  subdivision          String?
+  assemblyConstituency String?  @map("assembly_constituency")
+  population           Int?
+  area                 String?
+  boundaryGeojson      Json     @map("boundary_geojson") @db.JsonB
+  centroidLatitude     Float    @map("centroid_latitude")
+  centroidLongitude    Float    @map("centroid_longitude")
+  source               String   @default("Greater Bengaluru Authority (GBA) Delimitation 2025 / OpenCity")
+  sourceUrl            String   @default("https://data.opencity.in/dataset/gba-wards-delimitation-2025") @map("source_url")
+  lastUpdated          DateTime @default(now()) @map("last_updated") @db.Timestamptz(6)
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  confirmedPublicBins  Int     @default(0) @map("confirmed_public_bins")
+  historicalBinsCount  Int     @default(0) @map("historical_bins_count")
+  verifiedCentresCount Int     @default(0) @map("verified_centres_count")
+  recyclersCount       Int     @default(0) @map("recyclers_count")
+  dwccCount            Int     @default(0) @map("dwcc_count")
+  proposedCount        Int     @default(0) @map("proposed_count")
+  hasVerifiedPublicBin Boolean @default(false) @map("has_verified_public_bin")
+
+  corporationRef     Corporation?              @relation(fields: [corporationId], references: [id], onDelete: SetNull)
+  bins               EwasteBin[]
+  collectionCentres  CollectionCentre[]
+  recyclers          AuthorizedRecycler[]
+  dwccCentres        DwccCentre[]
+  proposedPoints     ProposedCollectionPoint[]
+  pickupRequests     PickupRequest[]
+
+  @@unique([wardNumber, corporation])
+  @@index([corporationId])
+  @@index([corporation])
+  @@index([wardNumber])
+  @@index([centroidLatitude, centroidLongitude])
+  @@map("wards")
+}
+
+model EwasteBin {
+  id                 String                   @id @default(uuid()) @db.Uuid
+  binCode            String?                  @unique @map("bin_code")
+  binName            String                   @map("bin_name")
+  wardId             Int?                     @map("ward_id")
+  wardNumber         Int?                     @map("ward_number")
+  wardName           String                   @map("ward_name")
+  corporation        String?
+  address            String
+  locality           String?
+  pincode            String?
+  latitude           Float?
+  longitude          Float?
+  fillLevel          Int?                     @map("fill_level")
+  status             String                   @default("active")
+  operationalStatus  BinOperationalStatus     @default(awaiting_verification) @map("operational_status")
+  verificationStatus EntityVerificationStatus @default(PENDING_VERIFICATION) @map("verification_status")
+  category           String                   @default("Public E-Waste Drop Box")
+  wasteTypes         String                   @default("Phones, chargers, cables, batteries, small electronics") @map("waste_types")
+  installationDate   DateTime?                @map("installation_date") @db.Date
+  measurementType    String?                  @map("measurement_type")
+  sensorId           String?                  @map("sensor_id")
+  measuredAt         DateTime?                @map("measured_at") @db.Timestamptz(6)
+  dataSource         String                   @default("Public Environmental Record") @map("data_source")
+  sourceUrl          String?                  @map("source_url")
+  lastVerified       DateTime?                @map("last_verified") @db.Timestamptz(6)
+  confidence         String                   @default("medium")
+  notes              String?
+  dedupHash          String?                  @unique @map("dedup_hash")
+  lastUpdated        DateTime                 @default(now()) @map("last_updated") @db.Timestamptz(6)
+  updatedBy          String                   @default("Verified Real-Data Pipeline") @map("updated_by")
+  createdAt          DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  ward         Ward?            @relation(fields: [wardId], references: [id], onDelete: SetNull)
+  fillReadings BinFillReading[]
+  reports      BinReport[]
+
+  @@index([wardId])
+  @@index([verificationStatus])
+  @@index([operationalStatus])
+  @@index([latitude, longitude])
+  @@map("ewaste_bins")
+}
+
+model BinFillReading {
+  id              String    @id @default(uuid()) @db.Uuid
+  binId           String    @map("bin_id") @db.Uuid
+  binCode         String?   @map("bin_code")
+  fillPercentage  Int       @map("fill_percentage")
+  measurementType String    @map("measurement_type")
+  sensorId        String?   @map("sensor_id")
+  measuredAt      DateTime  @default(now()) @map("measured_at") @db.Timestamptz(6)
+  dataSource      String    @map("data_source")
+  verifiedBy      String?   @map("verified_by")
+  verifiedAt      DateTime? @map("verified_at") @db.Timestamptz(6)
+  confidence      String    @default("high")
+  notes           String?
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  bin EwasteBin @relation(fields: [binId], references: [id], onDelete: Cascade)
+
+  @@index([binId, measuredAt(sort: Desc)])
+  @@index([measurementType])
+  @@map("bin_fill_readings")
+}
+
+model CollectionCentre {
+  id                 String    @id @default(uuid()) @db.Uuid
+  centreName         String    @map("centre_name")
+  address            String
+  locality           String?
+  pincode            String?
+  latitude           Float?
+  longitude          Float?
+  district           String?
+  corporation        String?
+  wardId             Int?      @map("ward_id")
+  wardNumber         Int?      @map("ward_number")
+  wardName           String?   @map("ward_name")
+  contactNumber      String?   @map("contact_number")
+  email              String?
+  centreType         String    @default("E-Waste Collection Centre") @map("centre_type")
+  verificationStatus String    @default("pending_verification") @map("verification_status")
+  operationalStatus  String    @default("operational") @map("operational_status")
+  coordinateSource   String    @default("dataset_geometry") @map("coordinate_source")
+  source             String
+  sourceUrl          String?   @map("source_url")
+  lastVerified       DateTime? @map("last_verified") @db.Timestamptz(6)
+  confidence         String    @default("high")
+  notes              String?
+  dedupHash          String    @unique @map("dedup_hash")
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  ward Ward? @relation(fields: [wardId], references: [id], onDelete: SetNull)
+
+  @@index([wardId])
+  @@index([corporation])
+  @@index([district])
+  @@index([verificationStatus])
+  @@index([latitude, longitude])
+  @@map("collection_centres")
+}
+
+model AuthorizedRecycler {
+  id                   String    @id @default(uuid()) @db.Uuid
+  recyclerCode         String?   @map("recycler_code")
+  recyclerName         String    @map("recycler_name")
+  registeredAddress    String    @map("registered_address")
+  locality             String?
+  pincode              String?
+  district             String?
+  state                String    @default("KARNATAKA")
+  latitude             Float?
+  longitude            Float?
+  wardId               Int?      @map("ward_id")
+  wardNumber           Int?      @map("ward_number")
+  wardName             String?   @map("ward_name")
+  corporation          String?
+  authorizationNumber  String?   @map("authorization_number")
+  installedCapacityMta Float?    @map("installed_capacity_mta")
+  contactNumber        String?   @map("contact_number")
+  email                String?
+  registrationStatus   String    @map("registration_status")
+  verificationStatus   String    @default("VERIFIED") @map("verification_status")
+  authorizationSource  String    @default("CPCB EPR E-Waste Portal") @map("authorization_source")
+  coordinateSource     String    @default("unverified_no_coordinates") @map("coordinate_source")
+  sourceUrl            String    @default("https://www.eprewaste.cpcb.gov.in/") @map("source_url")
+  lastVerified         DateTime? @map("last_verified") @db.Timestamptz(6)
+  confidence           String    @default("high")
+  dedupHash            String    @unique @map("dedup_hash")
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  ward Ward? @relation(fields: [wardId], references: [id], onDelete: SetNull)
+
+  @@index([wardId])
+  @@index([district])
+  @@index([registrationStatus])
+  @@index([latitude, longitude])
+  @@map("authorized_recyclers")
+}
+
+model DwccCentre {
+  id                 String                   @id @default(uuid()) @db.Uuid
+  dwccCode           String?                  @unique @map("dwcc_code")
+  centreName         String                   @map("centre_name")
+  address            String
+  locality           String?
+  pincode            String?
+  latitude           Float?
+  longitude          Float?
+  wardId             Int?                     @map("ward_id")
+  wardNumber         Int?                     @map("ward_number")
+  wardName           String?                  @map("ward_name")
+  corporation        String?
+  constituency       String?
+  acceptsEwaste      Boolean                  @default(false) @map("accepts_ewaste")
+  ewasteRoutingNote  String?                  @map("ewaste_routing_note")
+  operationalStatus  BinOperationalStatus     @default(operational) @map("operational_status")
+  verificationStatus EntityVerificationStatus @default(ADDRESS_IDENTIFIED) @map("verification_status")
+  operatorName       String?                  @map("operator_name")
+  contactNumber      String?                  @map("contact_number")
+  dataSource         String                   @map("data_source")
+  sourceUrl          String?                  @map("source_url")
+  lastVerified       DateTime?                @map("last_verified") @db.Timestamptz(6)
+  confidence         String                   @default("medium")
+  notes              String?
+  dedupHash          String                   @unique @map("dedup_hash")
+  createdAt          DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  ward Ward? @relation(fields: [wardId], references: [id], onDelete: SetNull)
+
+  @@index([wardId])
+  @@index([acceptsEwaste])
+  @@index([latitude, longitude])
+  @@map("dwcc_centres")
+}
+
+model ProposedCollectionPoint {
+  id              String   @id @default(uuid()) @db.Uuid
+  proposalCode    String?  @unique @map("proposal_code")
+  pointName       String   @map("point_name")
+  proposedAddress String?  @map("proposed_address")
+  locality        String?
+  pincode         String?
+  latitude        Float?
+  longitude       Float?
+  wardId          Int?     @map("ward_id")
+  wardNumber      Int?     @map("ward_number")
+  wardName        String?  @map("ward_name")
+  corporation     String?
+  category        String   @default("Proposed Public E-Waste Drop Box")
+  rationale       String?
+  status          String   @default("proposed")
+  dataSource      String   @default("Ward Coverage Gap Analysis") @map("data_source")
+  sourceUrl       String?  @map("source_url")
+  proposedBy      String?  @map("proposed_by")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  ward Ward? @relation(fields: [wardId], references: [id], onDelete: SetNull)
+
+  @@index([wardId])
+  @@index([status])
+  @@map("proposed_collection_points")
+}
+
+model PickupRequest {
+  id                String       @id @default(uuid()) @db.Uuid
+  userId            String?      @map("user_id") @db.Uuid
+  userEmail         String?      @map("user_email")
+  residentName      String       @map("resident_name")
+  phone             String
+  address           String
+  latitude          Float?
+  longitude         Float?
+  wardId            Int?         @map("ward_id")
+  wardName          String       @map("ward_name")
+  corporation       String?
+  wasteCategory     String       @default("Small electronics") @map("waste_category")
+  preferredDate     String?      @map("preferred_date")
+  preferredTimeSlot String?      @map("preferred_time_slot")
+  notes             String       @default("")
+  status            PickupStatus @default(pending)
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  ward Ward? @relation(fields: [wardId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([wardId])
+  @@index([status])
+  @@index([createdAt(sort: Desc)])
+  @@map("pickup_requests")
+}
+
+model BinReport {
+  id            String             @id @default(uuid()) @db.Uuid
+  userId        String?            @map("user_id") @db.Uuid
+  reporterEmail String?            @map("reporter_email")
+  binId         String?            @map("bin_id") @db.Uuid
+  wardName      String             @map("ward_name")
+  binLocation   String             @map("bin_location")
+  reportedFill  Int                @map("reported_fill")
+  wasteType     String             @default("Mixed e-waste") @map("waste_type")
+  photoUrl      String?            @map("photo_url")
+  notes         String             @default("")
+  reviewStatus  ReportReviewStatus @default(pending) @map("review_status")
+  createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
+  bin  EwasteBin? @relation(fields: [binId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([binId])
+  @@index([reviewStatus])
+  @@index([createdAt(sort: Desc)])
+  @@map("bin_reports")
+}
+
+model RewardCatalog {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique
+  title       String
+  description String
+  pointsCost  Int      @map("points_cost")
+  category    String   @default("Civic Milestone")
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  userRewards UserReward[]
+
+  @@map("rewards")
+}
+
+model UserReward {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  rewardId    String   @map("reward_id") @db.Uuid
+  pointsSpent Int      @map("points_spent")
+  status      String   @default("claimed")
+  redeemedAt  DateTime @default(now()) @map("redeemed_at") @db.Timestamptz(6)
+
+  user   User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reward RewardCatalog @relation(fields: [rewardId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([rewardId])
+  @@map("user_rewards")
+}
+
+model RewardTransaction {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  points        Int
+  reason        String
+  referenceType String?  @map("reference_type")
+  referenceId   String?  @map("reference_id")
+  verified      Boolean  @default(true)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("reward_transactions")
+}
+
+model LocationSource {
+  id                String   @id @default(uuid()) @db.Uuid
+  sourceKey         String   @unique @map("source_key")
+  sourceName        String   @map("source_name")
+  publisher         String
+  sourceType        String   @map("source_type")
+  sourceUrl         String?  @map("source_url")
+  accessStatus      String   @default("accessible") @map("access_status")
+  recordsCount      Int      @default(0) @map("records_count")
+  verificationNotes String?  @map("verification_notes")
+  lastCheckedAt     DateTime @default(now()) @map("last_checked_at") @db.Timestamptz(6)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("location_sources")
+}
+
+model DataImportLog {
+  id               String   @id @default(uuid()) @db.Uuid
+  datasetName      String   @map("dataset_name")
+  sourceUrl        String?  @map("source_url")
+  importDate       DateTime @default(now()) @map("import_date") @db.Timestamptz(6)
+  recordsImported  Int      @default(0) @map("records_imported")
+  recordsUpdated   Int      @default(0) @map("records_updated")
+  recordsRejected  Int      @default(0) @map("records_rejected")
+  recordsDuplicate Int      @default(0) @map("records_duplicate")
+  importStatus     String   @map("import_status")
+  errorDetails     String?  @map("error_details")
+
+  @@index([importDate(sort: Desc)])
+  @@map("data_import_logs")
+}
+
+model AdminAuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  adminUserId String?  @map("admin_user_id") @db.Uuid
+  action      String
+  targetType  String   @map("target_type")
+  targetId    String?  @map("target_id")
+  details     Json?    @db.JsonB
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  adminUser User? @relation(fields: [adminUserId], references: [id], onDelete: SetNull)
+
+  @@index([adminUserId])
+  @@index([createdAt(sort: Desc)])
+  @@map("admin_audit_logs")
+}

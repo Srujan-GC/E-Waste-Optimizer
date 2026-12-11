@@ -60,7 +60,7 @@ export function evaluatePasswordStrength(password: string): PasswordStrengthResu
 }
 
 /**
- * Prevents open redirect vulnerabilities on /auth/callback and login redirects.
+ * Prevents open redirect vulnerabilities on OAuth and login redirects.
  * Only permits safe same-origin relative paths and blocks auth self-loops.
  */
 export function sanitizeRedirectPath(
@@ -114,6 +114,7 @@ export type AuthErrorClassification = {
     | "rate_limited"
     | "oauth_cancelled"
     | "expired_code"
+    | "database_unavailable"
     | "network"
     | "unknown";
   message: string;
@@ -145,7 +146,7 @@ export function mapAuthError(rawError: unknown): AuthErrorClassification {
     return {
       code: "email_not_confirmed",
       message:
-        "Your email address is not verified yet. Please check your inbox or resend the verification email below.",
+        "Your email address is not verified yet. Please check your inbox or try Google sign-in.",
       canResendVerification: true,
     };
   }
@@ -153,7 +154,8 @@ export function mapAuthError(rawError: unknown): AuthErrorClassification {
   if (
     lower.includes("invalid login credentials") ||
     lower.includes("invalid_credentials") ||
-    lower.includes("invalid email or password")
+    lower.includes("invalid email or password") ||
+    lower.includes("incorrect email or password")
   ) {
     return {
       code: "invalid_credentials",
@@ -168,14 +170,13 @@ export function mapAuthError(rawError: unknown): AuthErrorClassification {
   ) {
     return {
       code: "already_registered",
-      message: "An account with this email already exists. Try signing in or resetting your password.",
+      message: "An account with this email already exists. Try signing in instead.",
     };
   }
 
   if (
     lower.includes("too many requests") ||
     lower.includes("rate limit") ||
-    lower.includes("over_email_send_rate_limit") ||
     lower.includes("429")
   ) {
     return {
@@ -186,18 +187,29 @@ export function mapAuthError(rawError: unknown): AuthErrorClassification {
 
   if (
     lower.includes("expired") ||
-    lower.includes("otp_expired") ||
-    lower.includes("code verifier") ||
     lower.includes("invalid flow state") ||
-    lower.includes("invalid grant")
+    lower.includes("invalid grant") ||
+    lower.includes("oauth state")
   ) {
     return {
       code: "expired_code",
-      message: "This authentication link or code has expired. Please start a fresh sign-in.",
+      message: "This sign-in session expired or did not match. Please try signing in again.",
     };
   }
 
-  if (lower.includes("password should be") || lower.includes("weak password")) {
+  if (
+    lower.includes("database_url") ||
+    lower.includes("postgresql") ||
+    lower.includes("503") ||
+    lower.includes("not configured")
+  ) {
+    return {
+      code: "database_unavailable",
+      message: raw.trim() || "PostgreSQL database or Google OAuth credentials are not configured yet.",
+    };
+  }
+
+  if (lower.includes("password should be") || lower.includes("weak password") || lower.includes("at least 8 characters")) {
     return {
       code: "weak_password",
       message: "Please choose a stronger password with at least 8 characters, an uppercase letter, and a number.",
@@ -217,58 +229,129 @@ export function mapAuthError(rawError: unknown): AuthErrorClassification {
   };
 }
 
-export function extractUserProfileFields(
-  authUser: {
-    id: string;
-    email?: string | null;
-    email_confirmed_at?: string | null;
-    created_at?: string | null;
-    app_metadata?: Record<string, unknown> | null;
-    user_metadata?: Record<string, unknown> | null;
-  },
-  profileRow?: Record<string, unknown> | null
-): NormalizedProfile {
-  const meta = authUser.user_metadata ?? {};
-  const appMeta = authUser.app_metadata ?? {};
-  const email = String(profileRow?.email || authUser.email || "").trim().toLowerCase();
+export function extractUserProfileFields(row: {
+  id: string;
+  email: string;
+  name?: string | null;
+  fullName?: string | null;
+  image?: string | null;
+  avatarUrl?: string | null;
+  phoneNumber?: string | null;
+  role?: unknown;
+  corporation?: string | null;
+  wardNumber?: number | null;
+  wardName?: string | null;
+  ecoPoints?: number | null;
+  points?: number | null;
+  emailVerified?: string | Date | boolean | null;
+  provider?: string | null;
+  createdAt?: string | Date | null;
+  updatedAt?: string | Date | null;
+}): NormalizedProfile {
+  const email = String(row.email || "").trim().toLowerCase();
   const fallbackName = email ? email.split("@")[0] : "Bengaluru Resident";
-
-  const fullName = String(
-    profileRow?.full_name || meta.full_name || meta.name || fallbackName
-  ).trim();
-
-  const avatarCandidate =
-    profileRow?.avatar_url ?? meta.avatar_url ?? meta.picture ?? null;
+  const fullName = String(row.fullName || row.name || fallbackName).trim() || fallbackName;
+  const avatarCandidate = row.avatarUrl ?? row.image ?? null;
   const avatarUrl =
     typeof avatarCandidate === "string" && /^https?:\/\//i.test(avatarCandidate.trim())
       ? avatarCandidate.trim()
       : null;
 
-  // Role MUST come from database profile row; fallback defaults strictly to RESIDENT
-  const role = normalizeAppRole(profileRow?.role);
-
   return {
-    id: authUser.id,
-    fullName: fullName || fallbackName,
+    id: String(row.id),
+    fullName,
     email,
     avatarUrl,
-    phoneNumber: String(profileRow?.phone_number || meta.phone_number || "").trim(),
-    role,
-    corporation:
-      profileRow?.corporation != null
-        ? String(profileRow.corporation)
-        : meta.corporation
-          ? String(meta.corporation)
-          : null,
-    wardNumber:
-      profileRow?.ward_number != null ? Number(profileRow.ward_number) : null,
-    wardName: String(
-      profileRow?.ward_name || meta.ward_name || "Bengaluru"
-    ).trim(),
-    points: profileRow?.points != null ? Number(profileRow.points) : 0,
-    emailVerified: Boolean(authUser.email_confirmed_at),
-    provider: String(appMeta.provider || "email"),
-    createdAt: String(profileRow?.created_at || authUser.created_at || new Date().toISOString()),
-    updatedAt: String(profileRow?.updated_at || authUser.created_at || new Date().toISOString()),
+    phoneNumber: String(row.phoneNumber || "").trim(),
+    role: normalizeAppRole(row.role),
+    corporation: row.corporation ? String(row.corporation) : null,
+    wardNumber: row.wardNumber != null ? Number(row.wardNumber) : null,
+    wardName: String(row.wardName || "Bengaluru").trim(),
+    points: Number(row.ecoPoints ?? row.points ?? 0),
+    emailVerified: Boolean(row.emailVerified),
+    provider: String(row.provider || "google"),
+    createdAt: row.createdAt ? new Date(row.createdAt).toISOString() : new Date().toISOString(),
+    updatedAt: row.updatedAt ? new Date(row.updatedAt).toISOString() : new Date().toISOString(),
+  };
+}
+
+export type DatabaseEnvValidationResult = {
+  configured: boolean;
+  status: "missing" | "placeholder" | "invalid_url" | "ready";
+  message: string;
+};
+
+export function validateDatabaseEnv(rawDatabaseUrl: string | undefined): DatabaseEnvValidationResult {
+  const url = (rawDatabaseUrl || "").trim();
+  if (!url) {
+    return {
+      configured: false,
+      status: "missing",
+      message: "PostgreSQL DATABASE_URL is not configured yet in .env.local.",
+    };
+  }
+  const lower = url.toLowerCase();
+  if (
+    lower.includes("your_password") ||
+    lower.includes("<password>") ||
+    lower.includes("placeholder")
+  ) {
+    return {
+      configured: false,
+      status: "placeholder",
+      message: "Replace placeholder credentials in DATABASE_URL before starting the database.",
+    };
+  }
+  if (!/^postgres(ql)?:\/\//i.test(url)) {
+    return {
+      configured: false,
+      status: "invalid_url",
+      message: "DATABASE_URL must be a valid postgresql:// or postgres:// connection string.",
+    };
+  }
+  return {
+    configured: true,
+    status: "ready",
+    message: "PostgreSQL DATABASE_URL configured.",
+  };
+}
+
+export type GoogleOAuthEnvValidationResult = {
+  configured: boolean;
+  status: "missing" | "placeholder" | "ready";
+  message: string;
+};
+
+export function validateGoogleOAuthEnv(
+  rawClientId: string | undefined,
+  rawClientSecret: string | undefined
+): GoogleOAuthEnvValidationResult {
+  const clientId = (rawClientId || "").trim();
+  const clientSecret = (rawClientSecret || "").trim();
+  if (!clientId || !clientSecret) {
+    return {
+      configured: false,
+      status: "missing",
+      message:
+        "Google OAuth credentials (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET) are not configured yet in .env.local.",
+    };
+  }
+  if (
+    clientId.toLowerCase().includes("your_") ||
+    clientSecret.toLowerCase().includes("your_") ||
+    clientId.toLowerCase().includes("placeholder") ||
+    clientSecret.toLowerCase().includes("placeholder")
+  ) {
+    return {
+      configured: false,
+      status: "placeholder",
+      message:
+        "Replace placeholder GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET values in .env.local.",
+    };
+  }
+  return {
+    configured: true,
+    status: "ready",
+    message: "Google OAuth 2.0 credentials configured.",
   };
 }
