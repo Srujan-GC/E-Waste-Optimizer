@@ -67,7 +67,7 @@ export type MapViewProps = {
   onPickupLocationChange?: (lat: number, lng: number) => void;
   draftPin?: { lat: number; lng: number } | null;
   selectedBinId?: number | string | null;
-  focusTarget?: { lat: number; lng: number; zoom?: number } | null;
+  focusTarget?: { lat: number; lng: number; zoom?: number; key?: number } | null;
   onMapClick?: (lat: number, lng: number) => void;
   onSelectBin?: (bin: EwasteBin) => void;
   onSelectRecycler?: (recycler: RecyclerRecord) => void;
@@ -275,7 +275,7 @@ function MapCameraController({
   focusTarget,
   selectedBin,
 }: {
-  focusTarget?: { lat: number; lng: number; zoom?: number } | null;
+  focusTarget?: { lat: number; lng: number; zoom?: number; key?: number } | null;
   selectedBin?: EwasteBin | null;
 }) {
   const map = useMap();
@@ -283,6 +283,7 @@ function MapCameraController({
   const targetLat = selectedBin ? selectedBin.lat : focusTarget?.lat ?? null;
   const targetLng = selectedBin ? selectedBin.lng : focusTarget?.lng ?? null;
   const targetZoom = selectedBin ? 14 : focusTarget?.zoom ?? 12;
+  const focusKey = focusTarget?.key ?? 0;
 
   useEffect(() => {
     if (!map || targetLat == null || targetLng == null) return;
@@ -293,7 +294,7 @@ function MapCameraController({
     } else if (focusTarget?.zoom != null) {
       map.setZoom(targetZoom);
     }
-  }, [map, targetLat, targetLng, targetZoom, selectedBin, focusTarget?.zoom]);
+  }, [map, targetLat, targetLng, targetZoom, selectedBin, focusTarget?.zoom, focusKey]);
 
   return null;
 }
@@ -1218,7 +1219,11 @@ export default function MapView({
 
         {activePopup && (
           <InfoWindow
-            position={{ lat: activePopup.lat, lng: activePopup.lng }}
+            position={
+              activePopup.kind === "user_pickup" && pickupLocation
+                ? { lat: pickupLocation.lat, lng: pickupLocation.lng }
+                : { lat: activePopup.lat, lng: activePopup.lng }
+            }
             onCloseClick={() => setActivePopup(null)}
             pixelOffset={[0, -24]}
           >
@@ -1595,16 +1600,19 @@ export default function MapView({
                   <div className="gmp-iw-kicker lime">Selected Pickup Point</div>
                   <div className="gmp-iw-title">Doorstep E-Waste Pickup</div>
                   <div className="gmp-iw-addr">
-                    {activePopup.address || "Drag marker to fine-tune exact building entrance"}
+                    {(pickupLocation?.address ?? activePopup.address) ||
+                      "Drag marker to fine-tune exact building entrance"}
                   </div>
                   <div className="gmp-iw-meta">
-                    {activePopup.wardLabel && (
+                    {(pickupLocation?.wardLabel ?? activePopup.wardLabel) && (
                       <div>
-                        <strong>GBA Ward:</strong> {activePopup.wardLabel}
+                        <strong>GBA Ward:</strong>{" "}
+                        {pickupLocation?.wardLabel ?? activePopup.wardLabel}
                       </div>
                     )}
                     <div className="mono-num">
-                      {activePopup.lat.toFixed(5)}, {activePopup.lng.toFixed(5)}
+                      {(pickupLocation?.lat ?? activePopup.lat).toFixed(5)},{" "}
+                      {(pickupLocation?.lng ?? activePopup.lng).toFixed(5)}
                     </div>
                   </div>
                 </>

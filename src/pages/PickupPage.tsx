@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { useMapsLibrary } from "@vis.gl/react-google-maps";
@@ -7,6 +7,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  ExternalLink,
   LocateFixed,
   MapPin,
   Navigation,
@@ -22,6 +23,10 @@ import { MagneticButton, MOTION_EASE } from "@/components/MotionPrimitives";
 import type { PickupCategoryKey } from "@/components/PickupCategoryScene3D";
 import { useAuth } from "@/components/AuthContext";
 import { DATA_CHANGE_EVENT, fetchWards, submitPickupRequest } from "@/lib/api";
+import {
+  requestCurrentBrowserPosition,
+  type GeolocationFailure,
+} from "@/lib/browserGeolocation";
 import type { Ward } from "@/lib/data";
 import { matchPointToGbaWard } from "@/lib/gisIngestion";
 import { reverseGeocodeCoordinates } from "@/lib/googleGeocoding";
@@ -137,13 +142,29 @@ export default function PickupPage() {
     lat: number;
     lng: number;
     zoom?: number;
+    key?: number;
   } | null>(null);
   const [detectedAddress, setDetectedAddress] = useState("");
   const [locationConfirmed, setLocationConfirmed] = useState(false);
   const [geoBusy, setGeoBusy] = useState(false);
   const [geocodeBusy, setGeocodeBusy] = useState(false);
-  const [geoError, setGeoError] = useState("");
+  const [geoFailure, setGeoFailure] = useState<GeolocationFailure | null>(null);
+  const [geocodeNotice, setGeocodeNotice] = useState("");
   const [outsideGbaNotice, setOutsideGbaNotice] = useState(false);
+
+  const geoInFlightRef = useRef(false);
+  const geocodeSeqRef = useRef(0);
+  const focusNonceRef = useRef(0);
+  const userEditedAddressRef = useRef(false);
+  const pendingAutoGeocodeRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const [msg, setMsg] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
@@ -213,81 +234,112 @@ export default function PickupPage() {
     ) => {
       const nextLat = Number(lat.toFixed(6));
       const nextLng = Number(lng.toFixed(6));
+      const requestSeq = ++geocodeSeqRef.current;
+      userEditedAddressRef.current = false;
+
       setCoords({ lat: nextLat, lng: nextLng });
       setLocationConfirmed(false);
-      setGeoError("");
+      setGeoFailure(null);
+      setGeocodeNotice("");
 
       if (options?.shouldPan !== false) {
         setFocusTarget({
           lat: nextLat,
           lng: nextLng,
           zoom: options?.zoom ?? 17,
+          key: ++focusNonceRef.current,
         });
       }
 
       syncWardFromCoordinates(nextLat, nextLng);
 
       if (options?.presetAddress) {
+        pendingAutoGeocodeRef.current = false;
+        setGeocodeBusy(false);
         setAddress(options.presetAddress);
         setDetectedAddress(options.presetAddress);
         return;
       }
 
+      if (!geocodingLib) {
+        pendingAutoGeocodeRef.current = true;
+      } else {
+        pendingAutoGeocodeRef.current = false;
+      }
+
       setGeocodeBusy(true);
       const rev = await reverseGeocodeCoordinates(geocodingLib, nextLat, nextLng);
+      if (!mountedRef.current || requestSeq !== geocodeSeqRef.current) {
+        return;
+      }
       setGeocodeBusy(false);
 
       if (rev.ok && rev.formattedAddress) {
         setAddress(rev.formattedAddress);
         setDetectedAddress(rev.formattedAddress);
+        setGeocodeNotice("");
       } else {
         setDetectedAddress("");
         if (rev.errorMessage) {
-          setGeoError(rev.errorMessage);
+          setGeocodeNotice(rev.errorMessage);
         }
       }
     },
     [geocodingLib, syncWardFromCoordinates]
   );
 
-  function handleUseCurrentLocation() {
-    setGeoError("");
-    if (!navigator.geolocation) {
-      setGeoError(
-        "Browser geolocation is not supported on this device. Search your address on the map or select a GBA ward below."
-      );
+  useEffect(() => {
+    if (!geocodingLib || !coords || !pendingAutoGeocodeRef.current || userEditedAddressRef.current) {
+      return;
+    }
+    pendingAutoGeocodeRef.current = false;
+    let active = true;
+    const requestSeq = ++geocodeSeqRef.current;
+    setGeocodeBusy(true);
+    void reverseGeocodeCoordinates(geocodingLib, coords.lat, coords.lng).then((rev) => {
+      if (!active || !mountedRef.current || requestSeq !== geocodeSeqRef.current) return;
+      setGeocodeBusy(false);
+      if (rev.ok && rev.formattedAddress) {
+        if (!userEditedAddressRef.current) {
+          setAddress(rev.formattedAddress);
+        }
+        setDetectedAddress(rev.formattedAddress);
+        setGeocodeNotice("");
+      } else if (rev.errorMessage) {
+        setGeocodeNotice(rev.errorMessage);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [geocodingLib, coords]);
+
+  async function handleUseCurrentLocation() {
+    if (geoInFlightRef.current) {
       return;
     }
 
+    geoInFlightRef.current = true;
     setGeoBusy(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setGeoBusy(false);
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        void applySelectedCoordinates(lat, lng, { zoom: 17, shouldPan: true });
+    setGeoFailure(null);
+    setGeocodeNotice("");
+
+    try {
+      const result = await requestCurrentBrowserPosition();
+      if (!mountedRef.current) return;
+
+      if (result.ok) {
+        void applySelectedCoordinates(result.lat, result.lng, { zoom: 17, shouldPan: true });
         showToast("Location detected — drag the bright green pin if needed.", "info");
-      },
-      (err) => {
+      } else {
+        setGeoFailure(result.failure);
+      }
+    } finally {
+      geoInFlightRef.current = false;
+      if (mountedRef.current) {
         setGeoBusy(false);
-        if (err.code === err.PERMISSION_DENIED) {
-          setGeoError(
-            "Location permission was denied. No worries — search your street in the Google Map search box, click directly on the map, or type your address manually."
-          );
-        } else if (err.code === err.POSITION_UNAVAILABLE) {
-          setGeoError(
-            "GPS signal is currently unavailable indoors. Search for your apartment or street on the map below."
-          );
-        } else if (err.code === err.TIMEOUT) {
-          setGeoError(
-            "Location request timed out. Please search your street or click directly on the Google Map."
-          );
-        } else {
-          setGeoError("Could not detect current location. Please drop the pin manually.");
-        }
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
-    );
+      }
+    }
   }
 
   function handleConfirmLocation() {
@@ -451,11 +503,58 @@ export default function PickupPage() {
                 </div>
               </div>
 
-              {geoError && (
+              {geoFailure && (
                 <div className="notice" role="status" style={{ marginTop: 12, marginBottom: 0 }}>
                   <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
                     <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-                    <span>{geoError}</span>
+                    <div style={{ flex: 1 }}>
+                      <strong style={{ display: "block", marginBottom: 4 }}>
+                        {geoFailure.title}
+                      </strong>
+                      <div style={{ lineHeight: 1.5 }}>{geoFailure.message}</div>
+                      {geoFailure.instructions && (
+                        <div className="small" style={{ marginTop: 6, color: "#dce9e1", lineHeight: 1.45 }}>
+                          {geoFailure.instructions}
+                        </div>
+                      )}
+                      {(geoFailure.canRetry || geoFailure.canOpenStandaloneTab) && (
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+                          {geoFailure.canRetry && (
+                            <button
+                              type="button"
+                              className="btn outline"
+                              style={{ minHeight: 34, padding: "6px 12px", fontSize: 12.5 }}
+                              onClick={() => void handleUseCurrentLocation()}
+                              disabled={geoBusy}
+                            >
+                              <RotateCw size={13} />
+                              <span>{geoBusy ? "Retrying…" : "Try Again"}</span>
+                            </button>
+                          )}
+                          {geoFailure.canOpenStandaloneTab && typeof window !== "undefined" && (
+                            <a
+                              href={window.location.href}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="btn outline"
+                              style={{ minHeight: 34, padding: "6px 12px", fontSize: 12.5 }}
+                            >
+                              <ExternalLink size={13} />
+                              <span>Open in new tab</span>
+                            </a>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {geocodeNotice && (
+                <div className="notice" role="status" style={{ marginTop: 12, marginBottom: 0 }}>
+                  <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                    <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+                    <span>{geocodeNotice}</span>
                   </div>
                 </div>
               )}
@@ -548,6 +647,7 @@ export default function PickupPage() {
                   rows={2}
                   value={address}
                   onChange={(e) => {
+                    userEditedAddressRef.current = true;
                     setAddress(e.target.value);
                     setLocationConfirmed(false);
                   }}

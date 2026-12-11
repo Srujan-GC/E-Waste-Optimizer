@@ -96,13 +96,24 @@ export async function reverseGeocodeCoordinates(
     };
   } catch (err) {
     const isQuota = dispatchQuotaExceededIfMatched(err);
+    const errText =
+      err instanceof Error ? `${err.name} ${err.message}` : String(err ?? "");
+    const lower = errText.toLowerCase();
+    const isLegacyOrDenied =
+      lower.includes("legacyapinotactivated") ||
+      lower.includes("request_denied") ||
+      lower.includes("not authorized");
+
     return {
       ok: false,
       formattedAddress: "",
       quotaExceeded: isQuota,
       errorMessage: isQuota
-        ? "Reverse geocoding quota was reached. Coordinates are still captured — enter your street address manually."
-        : "Could not reverse-geocode coordinates right now. Your exact pin coordinates and ward remain saved; type your street address manually.",
+        ? "Reverse geocoding quota was reached. Your exact pin coordinates are still captured — enter your street address manually."
+        : isLegacyOrDenied
+          ? "Automatic address lookup is unavailable for this API key configuration, but your exact map coordinates are saved. Enter your street address below."
+          : "Could not look up a street address for these coordinates right now. Your exact pin coordinates and ward remain saved — enter your street address below.",
     };
   }
 }
+

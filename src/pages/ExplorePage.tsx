@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -8,6 +8,7 @@ import {
   LocateFixed,
   MapPin,
   Navigation,
+  RotateCw,
   ShieldCheck,
   X,
 } from "lucide-react";
@@ -26,6 +27,10 @@ import {
   fetchRecyclers,
   fetchWards,
 } from "@/lib/api";
+import {
+  requestCurrentBrowserPosition,
+  type GeolocationFailure,
+} from "@/lib/browserGeolocation";
 import {
   type Centre,
   type DwccCentre,
@@ -75,15 +80,20 @@ export default function ExplorePage() {
   const [selectedWardName, setSelectedWardName] = useState<string>(initialQuery);
   const [showWardBoundaries, setShowWardBoundaries] = useState(true);
   const [selectedBinId, setSelectedBinId] = useState<number | string | null>(null);
-  const [manualFocus, setManualFocus] = useState<{ lat: number; lng: number; zoom?: number } | null>(
-    null
-  );
+  const [manualFocus, setManualFocus] = useState<{
+    lat: number;
+    lng: number;
+    zoom?: number;
+    key?: number;
+  } | null>(null);
 
   // Explicit user-triggered geolocation state (never runs automatically on load)
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [geoLabel, setGeoLabel] = useState("");
-  const [geoError, setGeoError] = useState("");
+  const [geoFailure, setGeoFailure] = useState<GeolocationFailure | null>(null);
   const [geoBusy, setGeoBusy] = useState(false);
+  const geoInFlightRef = useRef(false);
+  const focusNonceRef = useRef(0);
 
   useEffect(() => {
     let active = true;
@@ -386,34 +396,28 @@ export default function ExplorePage() {
     return items.sort((a, b) => a.distanceKm - b.distanceKm).slice(0, 6);
   }, [userLocation, verifiedCentres, recyclers, dwccs]);
 
-  function handleRequestGps() {
-    setGeoError("");
-    if (!navigator.geolocation) {
-      setGeoError("Browser geolocation is unavailable. Use ward centroid or Bengaluru centre below.");
-      return;
-    }
+  async function handleRequestGps() {
+    if (geoInFlightRef.current) return;
+    geoInFlightRef.current = true;
+    setGeoFailure(null);
     setGeoBusy(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
+    try {
+      const result = await requestCurrentBrowserPosition();
+      if (result.ok) {
         const coords = {
-          lat: Number(pos.coords.latitude.toFixed(5)),
-          lng: Number(pos.coords.longitude.toFixed(5)),
+          lat: Number(result.lat.toFixed(5)),
+          lng: Number(result.lng.toFixed(5)),
         };
         setUserLocation(coords);
         setGeoLabel("Your current GPS coordinates");
-        setManualFocus({ ...coords, zoom: 12 });
-        setGeoBusy(false);
-      },
-      (err) => {
-        setGeoBusy(false);
-        setGeoError(
-          err.code === err.PERMISSION_DENIED
-            ? "Location permission denied. You can measure distances from a selected GBA ward or Bengaluru centre instead."
-            : "Could not acquire GPS fix. Try selecting a GBA ward centroid below."
-        );
-      },
-      { enableHighAccuracy: false, timeout: 9000 }
-    );
+        setManualFocus({ ...coords, zoom: 14, key: ++focusNonceRef.current });
+      } else {
+        setGeoFailure(result.failure);
+      }
+    } finally {
+      geoInFlightRef.current = false;
+      setGeoBusy(false);
+    }
   }
 
   function handleSelectWard(ward: Ward | null) {
@@ -664,7 +668,7 @@ export default function ExplorePage() {
                   };
                   setUserLocation(coords);
                   setGeoLabel(`GBA Ward #${activeWardRecord.wardNumber ?? activeWardRecord.id} (${activeWardRecord.name})`);
-                  setGeoError("");
+                  setGeoFailure(null);
                 }}
               >
                 <Navigation size={15} />
@@ -678,8 +682,8 @@ export default function ExplorePage() {
                   const coords = { lat: 12.9767, lng: 77.5713 };
                   setUserLocation(coords);
                   setGeoLabel("Bengaluru City Centre (Majestic 12.9767, 77.5713)");
-                  setManualFocus({ ...coords, zoom: 12 });
-                  setGeoError("");
+                  setManualFocus({ ...coords, zoom: 12, key: ++focusNonceRef.current });
+                  setGeoFailure(null);
                 }}
               >
                 <Navigation size={15} />
@@ -689,9 +693,43 @@ export default function ExplorePage() {
           </div>
         </div>
 
-        {geoError && (
-          <div className="notice" style={{ margin: 0 }}>
-            {geoError}
+        {geoFailure && (
+          <div className="notice" role="status" style={{ margin: 0 }}>
+            <strong style={{ display: "block", marginBottom: 4 }}>{geoFailure.title}</strong>
+            <div>{geoFailure.message}</div>
+            {geoFailure.instructions && (
+              <div className="small" style={{ marginTop: 6, color: "#dce9e1" }}>
+                {geoFailure.instructions}
+              </div>
+            )}
+            {(geoFailure.canRetry || geoFailure.canOpenStandaloneTab) && (
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 10 }}>
+                {geoFailure.canRetry && (
+                  <button
+                    type="button"
+                    className="btn outline"
+                    style={{ minHeight: 34, padding: "6px 12px", fontSize: 12.5 }}
+                    onClick={() => void handleRequestGps()}
+                    disabled={geoBusy}
+                  >
+                    <RotateCw size={13} />
+                    <span>{geoBusy ? "Retrying…" : "Try Again"}</span>
+                  </button>
+                )}
+                {geoFailure.canOpenStandaloneTab && typeof window !== "undefined" && (
+                  <a
+                    href={window.location.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn outline"
+                    style={{ minHeight: 34, padding: "6px 12px", fontSize: 12.5 }}
+                  >
+                    <ExternalLink size={13} />
+                    <span>Open in new tab</span>
+                  </a>
+                )}
+              </div>
+            )}
           </div>
         )}
 
