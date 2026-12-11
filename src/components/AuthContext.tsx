@@ -130,9 +130,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       );
 
       if (!popup) {
-        // Fallback to full-page navigation when popups are blocked
-        window.location.assign(payload.url);
-        return;
+        throw new Error(
+          "Popup was blocked by your browser. Please allow popups for this site to sign in with Google."
+        );
       }
 
       await new Promise<void>((resolve, reject) => {
@@ -144,6 +144,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         const onMessage = async (event: MessageEvent) => {
           if (event.origin !== window.location.origin) return;
+          if (event.source !== popup) return;
           const data = event.data as { type?: string; message?: string } | null;
           if (!data || !data.type) return;
 

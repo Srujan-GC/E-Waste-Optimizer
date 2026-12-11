@@ -3,34 +3,41 @@
  * Database Export & Pre-Migration Backup Script (Node.js)
  * Creates a timestamped backup under backups/<timestamp>/ containing:
  *   - Raw pg_dump SQL dump (when pg_dump + DATABASE_URL are available)
- *   - Normalized JSON snapshot of verified Bengaluru GIS + operational records
+ *   - Normalized JSON snapshot of all PostgreSQL tables (or public/data/*.json fallback)
  *   - Export manifest with exact source record counts
  */
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
-function loadEnvLocal() {
+function loadProjectEnv() {
+  const initialKeys = new Set(
+    Object.entries(process.env)
+      .filter(([, value]) => typeof value === "string" && value.trim().length > 0)
+      .map(([key]) => key)
+  );
   for (const filename of [".env", ".env.local"]) {
     const filePath = path.resolve(process.cwd(), filename);
     if (!fs.existsSync(filePath)) continue;
     for (const rawLine of fs.readFileSync(filePath, "utf8").split(/\r?\n/)) {
       const line = rawLine.trim();
       if (!line || line.startsWith("#")) continue;
-      const eq = line.indexOf("=");
+      const cleaned = line.startsWith("export ") ? line.slice(7).trim() : line;
+      const eq = cleaned.indexOf("=");
       if (eq <= 0) continue;
-      const key = line.slice(0, eq).trim();
-      let val = line.slice(eq + 1).trim();
+      const key = cleaned.slice(0, eq).trim();
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || initialKeys.has(key)) continue;
+      let val = cleaned.slice(eq + 1).trim();
       if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
         val = val.slice(1, -1);
       }
-      if (!process.env[key]) process.env[key] = val;
+      if (val !== "") process.env[key] = val;
     }
   }
 }
 
 async function main() {
-  loadEnvLocal();
+  loadProjectEnv();
   const root = process.cwd();
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
   const backupDir = path.join(root, "backups", `export-${timestamp}`);
@@ -60,6 +67,24 @@ async function main() {
       const { PrismaClient } = await import("@prisma/client");
       const prisma = new PrismaClient();
       const tables = {
+        users: await prisma.user.findMany({
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            emailVerified: true,
+            image: true,
+            phoneNumber: true,
+            role: true,
+            corporation: true,
+            wardNumber: true,
+            wardName: true,
+            ecoPoints: true,
+            provider: true,
+            createdAt: true,
+            updatedAt: true,
+          },
+        }),
         corporations: await prisma.corporation.findMany(),
         wards: await prisma.ward.findMany(),
         ewaste_bins: await prisma.ewasteBin.findMany(),

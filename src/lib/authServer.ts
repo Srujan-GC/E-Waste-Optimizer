@@ -3,9 +3,12 @@ import type { Request, Response, NextFunction } from "express";
 import { getPrisma } from "./prisma.ts";
 import { ensureServerEnvLoaded, getGoogleOAuthConfigStatus } from "./envServer.ts";
 import {
+  classifyGoogleTokenError,
   extractUserProfileFields,
   normalizeAppRole,
+  normalizeOAuthEnvValue,
   sanitizeRedirectPath,
+  validateGoogleIdTokenClaims,
   type NormalizedProfile,
 } from "./authRules.ts";
 
@@ -14,18 +17,28 @@ export const OAUTH_NONCE_COOKIE_NAME = "ewaste_oauth_nonce";
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 const MAX_OAUTH_STATES = 500;
+const GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs";
+const GOOGLE_JWKS_TTL_MS = 60 * 60 * 1000;
 
 type OAuthStateRecord = {
   codeVerifier: string;
   nonceHash: string;
+  oidcNonce: string;
   nextPath: string;
   redirectUri: string;
   expiresAt: number;
 };
 
+type GoogleJwk = crypto.JsonWebKey & {
+  kid?: string;
+  alg?: string;
+  use?: string;
+};
+
 const globalAuthStore = globalThis as unknown as {
   __ewasteAuthSecret?: Buffer;
   __ewasteOAuthStates?: Map<string, OAuthStateRecord>;
+  __googleJwksCache?: { keys: GoogleJwk[]; fetchedAt: number };
 };
 
 function getAuthSecret(): Buffer {
@@ -103,13 +116,94 @@ export function getCookieOptions(req: Request, maxAge?: number) {
 
 export function resolveCanonicalBaseUrl(req: Request): string {
   ensureServerEnvLoaded();
-  const appUrl = (process.env.APP_URL || process.env.AUTH_URL || "").trim().replace(/\/$/, "");
+  const appUrl = (process.env.APP_URL || "").trim().replace(/\/$/, "");
   if (appUrl) {
     return appUrl;
   }
+  const forwardedHost = req.get("x-forwarded-host")?.split(",")[0]?.trim();
+  if (forwardedHost && !forwardedHost.startsWith("localhost")) {
+    const proto = isHttpsRequest(req) ? "https" : "http";
+    return `${proto}://${forwardedHost}`;
+  }
+  const authUrl = (process.env.AUTH_URL || "").trim().replace(/\/$/, "");
+  if (authUrl) {
+    return authUrl;
+  }
   const proto = isHttpsRequest(req) ? "https" : "http";
-  const host = req.get("x-forwarded-host") || req.get("host") || "localhost:3000";
+  const host = req.get("host") || "localhost:3000";
   return `${proto}://${host}`;
+}
+
+async function getGoogleJwksKeys(forceRefresh = false): Promise<GoogleJwk[]> {
+  const cached = globalAuthStore.__googleJwksCache;
+  if (!forceRefresh && cached && Date.now() - cached.fetchedAt < GOOGLE_JWKS_TTL_MS) {
+    return cached.keys;
+  }
+  const resp = await fetch(GOOGLE_JWKS_URL);
+  if (!resp.ok) {
+    throw new Error("Could not fetch Google OAuth public keys.");
+  }
+  const body = (await resp.json().catch(() => ({}))) as { keys?: GoogleJwk[] };
+  const keys = Array.isArray(body.keys) ? body.keys : [];
+  if (keys.length === 0) {
+    throw new Error("Google OAuth public key set is empty.");
+  }
+  globalAuthStore.__googleJwksCache = { keys, fetchedAt: Date.now() };
+  return keys;
+}
+
+async function verifyGoogleIdToken(
+  idToken: string,
+  expectedClientId: string,
+  expectedNonce: string
+) {
+  const parts = idToken.split(".");
+  if (parts.length !== 3) {
+    throw new Error("Malformed Google ID token.");
+  }
+  const [headerB64, payloadB64, signatureB64] = parts;
+  if (!headerB64 || !payloadB64 || !signatureB64) {
+    throw new Error("Malformed Google ID token segments.");
+  }
+
+  const header = JSON.parse(Buffer.from(headerB64, "base64url").toString("utf8")) as {
+    alg?: string;
+    kid?: string;
+  };
+  if (header.alg !== "RS256" || !header.kid) {
+    throw new Error("Unsupported Google ID token algorithm or missing key ID.");
+  }
+
+  let keys = await getGoogleJwksKeys(false);
+  let matchingKey = keys.find((k) => k.kid === header.kid);
+  if (!matchingKey) {
+    keys = await getGoogleJwksKeys(true);
+    matchingKey = keys.find((k) => k.kid === header.kid);
+  }
+  if (!matchingKey) {
+    throw new Error("Signing key for Google ID token was not found.");
+  }
+
+  const publicKey = crypto.createPublicKey({ key: matchingKey, format: "jwk" });
+  const signingInput = Buffer.from(`${headerB64}.${payloadB64}`, "utf8");
+  const signature = Buffer.from(signatureB64, "base64url");
+  const signatureValid = crypto.verify("RSA-SHA256", signingInput, publicKey, signature);
+  if (!signatureValid) {
+    throw new Error("Google ID token signature verification failed.");
+  }
+
+  const payload = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8")) as Record<
+    string,
+    unknown
+  >;
+  const validation = validateGoogleIdTokenClaims(payload, {
+    expectedClientId,
+    expectedNonce,
+  });
+  if (!validation.ok) {
+    throw new Error(validation.reason);
+  }
+  return validation;
 }
 
 export async function createDbSession(
@@ -244,7 +338,7 @@ export function buildGoogleAuthorizeUrl(req: Request, res: Response, nextPathInp
     throw new Error(oauthStatus.message);
   }
 
-  const clientId = process.env.GOOGLE_CLIENT_ID!.trim();
+  const clientId = normalizeOAuthEnvValue(process.env.GOOGLE_CLIENT_ID);
   const baseUrl = resolveCanonicalBaseUrl(req);
   const redirectUri = `${baseUrl}/api/auth/callback/google`;
   const nextPath = sanitizeRedirectPath(nextPathInput, "/dashboard");
@@ -256,18 +350,23 @@ export function buildGoogleAuthorizeUrl(req: Request, res: Response, nextPathInp
     .update(codeVerifier)
     .digest("base64url");
   const nonce = crypto.randomBytes(24).toString("base64url");
+  const oidcNonce = crypto.randomBytes(24).toString("base64url");
   const nonceHash = crypto.createHash("sha256").update(nonce).digest("hex");
 
   const store = getOAuthStateStore();
   const now = Date.now();
-  if (store.size >= MAX_OAUTH_STATES) {
-    for (const [k, v] of store.entries()) {
-      if (v.expiresAt <= now) store.delete(k);
-    }
+  for (const [k, v] of store.entries()) {
+    if (v.expiresAt <= now) store.delete(k);
+  }
+  while (store.size >= MAX_OAUTH_STATES) {
+    const oldestKey = store.keys().next().value;
+    if (!oldestKey) break;
+    store.delete(oldestKey);
   }
   store.set(state, {
     codeVerifier,
     nonceHash,
+    oidcNonce,
     nextPath,
     redirectUri,
     expiresAt: now + OAUTH_STATE_TTL_MS,
@@ -281,6 +380,7 @@ export function buildGoogleAuthorizeUrl(req: Request, res: Response, nextPathInp
     response_type: "code",
     scope: "openid email profile",
     state,
+    nonce: oidcNonce,
     code_challenge: codeChallenge,
     code_challenge_method: "S256",
     prompt: "select_account",
@@ -422,48 +522,74 @@ export async function handleGoogleOAuthCallback(req: Request, res: Response): Pr
     return;
   }
 
+  const clientId = normalizeOAuthEnvValue(process.env.GOOGLE_CLIENT_ID);
+  const clientSecret = normalizeOAuthEnvValue(process.env.GOOGLE_CLIENT_SECRET);
+
   try {
     const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         code,
-        client_id: process.env.GOOGLE_CLIENT_ID!.trim(),
-        client_secret: process.env.GOOGLE_CLIENT_SECRET!.trim(),
+        client_id: clientId,
+        client_secret: clientSecret,
         redirect_uri: stateRecord.redirectUri,
         grant_type: "authorization_code",
         code_verifier: stateRecord.codeVerifier,
       }).toString(),
     });
 
-    if (!tokenResponse.ok) {
-      res.status(400).type("html").send(
-        renderOAuthCallbackHtml({
-          ok: false,
-          message: "Google token exchange failed. Check Authorized Redirect URI in Google Cloud Console.",
-        })
-      );
-      return;
-    }
-
-    const tokenData = (await tokenResponse.json()) as {
+    const tokenPayload = (await tokenResponse.json().catch(() => ({}))) as {
       access_token?: string;
       refresh_token?: string;
       expires_in?: number;
       token_type?: string;
       scope?: string;
       id_token?: string;
+      error?: string;
+      error_description?: string;
     };
 
-    if (!tokenData.access_token) {
+    if (!tokenResponse.ok) {
+      const classified = classifyGoogleTokenError({
+        httpStatus: tokenResponse.status,
+        error: tokenPayload.error,
+        errorDescription: tokenPayload.error_description,
+        redirectUri: stateRecord.redirectUri,
+      });
+      console.error("[oauth] Google token exchange failed:", {
+        httpStatus: tokenResponse.status,
+        googleError: classified.googleError,
+        googleDescription: classified.googleDescription,
+        redirectUri: stateRecord.redirectUri,
+      });
+
       res.status(400).type("html").send(
         renderOAuthCallbackHtml({
           ok: false,
-          message: "Google did not return an access token.",
+          message: classified.userMessage,
         })
       );
       return;
     }
+
+    const tokenData = tokenPayload;
+
+    if (!tokenData.access_token || !tokenData.id_token) {
+      res.status(400).type("html").send(
+        renderOAuthCallbackHtml({
+          ok: false,
+          message: "Google did not return the required OAuth access and ID tokens.",
+        })
+      );
+      return;
+    }
+
+    const verifiedIdToken = await verifyGoogleIdToken(
+      tokenData.id_token,
+      clientId,
+      stateRecord.oidcNonce
+    );
 
     const userinfoResponse = await fetch("https://openidconnect.googleapis.com/v1/userinfo", {
       headers: { Authorization: `Bearer ${tokenData.access_token}` },
@@ -478,7 +604,7 @@ export async function handleGoogleOAuthCallback(req: Request, res: Response): Pr
       return;
     }
 
-    const googleUser = (await userinfoResponse.json()) as {
+    const googleUser = (await userinfoResponse.json().catch(() => ({}))) as {
       sub?: string;
       email?: string;
       email_verified?: boolean;
@@ -486,26 +612,50 @@ export async function handleGoogleOAuthCallback(req: Request, res: Response): Pr
       picture?: string;
     };
 
-    const email = String(googleUser.email || "").trim().toLowerCase();
-    const providerAccountId = String(googleUser.sub || "").trim();
-    if (!email || !providerAccountId || googleUser.email_verified === false) {
+    const email = String(googleUser.email || verifiedIdToken.email).trim().toLowerCase();
+    const providerAccountId = String(googleUser.sub || verifiedIdToken.sub).trim();
+    if (
+      !email ||
+      !providerAccountId ||
+      googleUser.email_verified !== true ||
+      providerAccountId !== verifiedIdToken.sub ||
+      email !== verifiedIdToken.email
+    ) {
       res.status(400).type("html").send(
         renderOAuthCallbackHtml({
           ok: false,
-          message: "Google account must have a verified email address.",
+          message: "Google identity verification failed. Account must have a verified email.",
         })
       );
       return;
     }
 
+    const resolvedName = String(
+      googleUser.name || verifiedIdToken.name || email.split("@")[0]
+    ).trim();
+    const resolvedPicture = googleUser.picture || verifiedIdToken.picture || null;
+
     const dbUser = await prisma.$transaction(async (tx) => {
-      const existing = await tx.user.findUnique({ where: { email } });
+      const linkedAccount = await tx.account.findUnique({
+        where: {
+          provider_providerAccountId: {
+            provider: "google",
+            providerAccountId,
+          },
+        },
+        include: { user: true },
+      });
+
+      const existing =
+        linkedAccount?.user ??
+        (await tx.user.findUnique({ where: { email } }));
+
       const user = existing
         ? await tx.user.update({
             where: { id: existing.id },
             data: {
-              name: existing.name.trim() || String(googleUser.name || email.split("@")[0]),
-              image: googleUser.picture || existing.image,
+              name: existing.name.trim() || resolvedName,
+              image: resolvedPicture || existing.image,
               emailVerified: existing.emailVerified || new Date(),
               provider: "google",
             },
@@ -513,8 +663,8 @@ export async function handleGoogleOAuthCallback(req: Request, res: Response): Pr
         : await tx.user.create({
             data: {
               email,
-              name: String(googleUser.name || email.split("@")[0]).trim(),
-              image: googleUser.picture || null,
+              name: resolvedName,
+              image: resolvedPicture,
               emailVerified: new Date(),
               role: "RESIDENT",
               wardName: "Bengaluru",
@@ -583,3 +733,61 @@ export async function handleGoogleOAuthCallback(req: Request, res: Response): Pr
     );
   }
 }
+
+export async function probeGoogleOAuthConfig(req: Request) {
+  ensureServerEnvLoaded();
+  const status = getGoogleOAuthConfigStatus();
+  const baseUrl = resolveCanonicalBaseUrl(req);
+  const redirectUri = `${baseUrl}/api/auth/callback/google`;
+
+  if (!status.configured) {
+    return {
+      configured: false,
+      redirectUri,
+      clientIdValidFormat: false,
+      clientSecretNonEmpty: false,
+      hadQuotedEnv: false,
+      tokenEndpointHttpStatus: null as number | null,
+      googleError: null as string | null,
+      googleErrorDescription: null as string | null,
+      credentialsAcceptedByGoogle: false,
+    };
+  }
+
+  const rawId = (process.env.GOOGLE_CLIENT_ID || "").trim();
+  const rawSecret = (process.env.GOOGLE_CLIENT_SECRET || "").trim();
+  const clientId = normalizeOAuthEnvValue(rawId);
+  const clientSecret = normalizeOAuthEnvValue(rawSecret);
+
+  const probeRes = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      code: "diagnostic_probe_code_not_real",
+      client_id: clientId,
+      client_secret: clientSecret,
+      redirect_uri: redirectUri,
+      grant_type: "authorization_code",
+    }).toString(),
+  });
+  const probeBody = (await probeRes.json().catch(() => ({}))) as {
+    error?: string;
+    error_description?: string;
+  };
+  const googleError = probeBody.error || `http_${probeRes.status}`;
+
+  // When Google checks the code and responds `invalid_grant` (not `invalid_client`),
+  // the client_id and client_secret pair has been authenticated cleanly by Google.
+  return {
+    configured: true,
+    redirectUri,
+    clientIdValidFormat: clientId.endsWith(".apps.googleusercontent.com"),
+    clientSecretNonEmpty: clientSecret.length >= 12,
+    hadQuotedEnv: clientId !== rawId || clientSecret !== rawSecret,
+    tokenEndpointHttpStatus: probeRes.status,
+    googleError,
+    googleErrorDescription: probeBody.error_description || null,
+    credentialsAcceptedByGoogle: googleError === "invalid_grant",
+  };
+}
+

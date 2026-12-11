@@ -517,13 +517,29 @@ export default function AdminPage() {
   return (
     <div className="container">
       <div className="pagehead dashboard-header-row">
-        <div>
-          <span className="eyebrow">OPERATIONS &amp; GIS CONSOLE</span>
-          <h1>Admin map, datasets &amp; operations</h1>
-          <p className="muted">
-            Signed in as {user.fullName} ({user.email}) · Manage 369 GBA 2025 wards, CPCB
-            recyclers, KSPCB KML imports, bins, and pickups.
-          </p>
+        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+          {user.avatarUrl ? (
+            <img
+              src={user.avatarUrl}
+              alt={user.fullName}
+              style={{
+                width: 48,
+                height: 48,
+                borderRadius: 14,
+                objectFit: "cover",
+                border: "1px solid rgba(110, 231, 183, 0.35)",
+                flexShrink: 0,
+              }}
+            />
+          ) : null}
+          <div>
+            <span className="eyebrow">OPERATIONS &amp; GIS CONSOLE</span>
+            <h1>Admin map, datasets &amp; operations</h1>
+            <p className="muted">
+              Signed in as {user.fullName} ({user.email}) · Manage 369 GBA 2025 wards, CPCB
+              recyclers, KSPCB KML imports, bins, and pickups.
+            </p>
+          </div>
         </div>
 
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>

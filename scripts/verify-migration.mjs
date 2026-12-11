@@ -1,44 +1,112 @@
 #!/usr/bin/env node
 /**
- * Post-Migration Verification Script
+ * Post-Migration Verification Script (Neon & Standalone PostgreSQL)
  * Checks:
- *   1. PostgreSQL row counts match expected Bengaluru GIS dataset counts
- *   2. Zero orphaned ward_id foreign keys
- *   3. Zero invalid fill_level values (<0 or >100) and authentic null preservation
- *   4. Expected unique & lookup indexes present
+ *   1. Database connectivity & PostgreSQL version
+ *   2. Applied Prisma migrations (`_prisma_migrations`)
+ *   3. All 20 expected base tables and `community_leaderboard` view
+ *   4. PostgreSQL row counts match expected Bengaluru GIS dataset counts
+ *   5. Zero orphaned ward_id foreign keys and zero invalid fill_level values (<0 or >100)
  */
 import fs from "node:fs";
 import path from "node:path";
 import { PrismaClient } from "@prisma/client";
 
-function loadEnvLocal() {
+function loadProjectEnv() {
+  const initialKeys = new Set(
+    Object.entries(process.env)
+      .filter(([, value]) => typeof value === "string" && value.trim().length > 0)
+      .map(([key]) => key)
+  );
   for (const filename of [".env", ".env.local"]) {
     const filePath = path.resolve(process.cwd(), filename);
     if (!fs.existsSync(filePath)) continue;
     for (const rawLine of fs.readFileSync(filePath, "utf8").split(/\r?\n/)) {
       const line = rawLine.trim();
       if (!line || line.startsWith("#")) continue;
-      const eq = line.indexOf("=");
+      const cleaned = line.startsWith("export ") ? line.slice(7).trim() : line;
+      const eq = cleaned.indexOf("=");
       if (eq <= 0) continue;
-      const key = line.slice(0, eq).trim();
-      let val = line.slice(eq + 1).trim();
+      const key = cleaned.slice(0, eq).trim();
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || initialKeys.has(key)) continue;
+      let val = cleaned.slice(eq + 1).trim();
       if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
         val = val.slice(1, -1);
       }
-      if (!process.env[key]) process.env[key] = val;
+      if (val !== "") process.env[key] = val;
     }
   }
 }
 
+const EXPECTED_TABLES = [
+  "users",
+  "accounts",
+  "sessions",
+  "verification_tokens",
+  "corporations",
+  "wards",
+  "ewaste_bins",
+  "bin_fill_readings",
+  "collection_centres",
+  "authorized_recyclers",
+  "dwcc_centres",
+  "proposed_collection_points",
+  "pickup_requests",
+  "bin_reports",
+  "rewards",
+  "user_rewards",
+  "reward_transactions",
+  "location_sources",
+  "data_import_logs",
+  "admin_audit_logs",
+];
+
 async function main() {
-  loadEnvLocal();
+  loadProjectEnv();
   const dbUrl = (process.env.DATABASE_URL || "").trim();
   if (!dbUrl) {
-    console.error("[db:verify] BLOCKED: DATABASE_URL is not configured in .env.local.");
+    console.error("[db:verify] BLOCKED: DATABASE_URL is not configured in .env.local or .env.");
     process.exit(1);
   }
 
   const prisma = new PrismaClient();
+
+  const versionRows = await prisma.$queryRaw`SELECT version() AS version`;
+  const tableRows = await prisma.$queryRaw`
+    SELECT table_name, table_type
+    FROM information_schema.tables
+    WHERE table_schema = 'public'
+  `;
+  const existingTables = new Set(
+    tableRows.filter((r) => r.table_type === "BASE TABLE").map((r) => r.table_name)
+  );
+  const existingViews = new Set(
+    tableRows.filter((r) => r.table_type === "VIEW").map((r) => r.table_name)
+  );
+
+  const missingTables = EXPECTED_TABLES.filter((t) => !existingTables.has(t));
+  let appliedMigrations = [];
+  if (existingTables.has("_prisma_migrations")) {
+    const migs = await prisma.$queryRaw`
+      SELECT migration_name, finished_at
+      FROM "_prisma_migrations"
+      WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL
+      ORDER BY started_at ASC
+    `;
+    appliedMigrations = migs.map((m) => m.migration_name);
+  }
+
+  console.log("=== POSTGRESQL MIGRATION VERIFICATION REPORT ===");
+  console.log(`- serverVersion: ${versionRows[0]?.version || "PostgreSQL"}`);
+  console.log(`- appliedMigrations (${appliedMigrations.length}): ${appliedMigrations.join(", ") || "NONE"}`);
+  console.log(`- tablesReady: ${missingTables.length === 0 ? "PASS (20/20)" : `MISSING: ${missingTables.join(", ")}`}`);
+  console.log(`- leaderboardView: ${existingViews.has("community_leaderboard") ? "PASS" : "MISSING"}`);
+
+  if (missingTables.length > 0) {
+    await prisma.$disconnect();
+    process.exit(1);
+  }
+
   const expectedFiles = {
     wards: "gba-wards-2025.json",
     ewasteBins: "real-ewaste-bins.json",
@@ -71,9 +139,7 @@ async function main() {
   };
 
   const invalidBins = await prisma.ewasteBin.count({
-    where: {
-      OR: [{ fillLevel: { lt: 0 } }, { fillLevel: { gt: 100 } }],
-    },
+    where: { OR: [{ fillLevel: { lt: 0 } }, { fillLevel: { gt: 100 } }] },
   });
 
   const orphanChecks = await prisma.$queryRaw`
@@ -84,7 +150,6 @@ async function main() {
       (SELECT COUNT(*)::int FROM dwcc_centres d LEFT JOIN wards w ON d.ward_id = w.id WHERE d.ward_id IS NOT NULL AND w.id IS NULL) AS orphan_dwccs
   `;
 
-  console.log("=== POSTGRESQL MIGRATION VERIFICATION REPORT ===");
   let mismatches = 0;
   for (const [key, expected] of Object.entries(expectedCounts)) {
     const actual = actualCounts[key];

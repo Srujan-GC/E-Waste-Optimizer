@@ -9,6 +9,7 @@
  * via Google OAuth (or registered) so their User row exists in PostgreSQL.
  */
 import { PrismaClient } from "@prisma/client";
+import { buildRuntimeDatabaseUrl } from "../src/lib/authRules.ts";
 import { ensureServerEnvLoaded, getDatabaseConfigStatus } from "../src/lib/envServer.ts";
 
 async function main() {
@@ -30,7 +31,8 @@ async function main() {
   }
 
   const email = emailArg.trim().toLowerCase();
-  const prisma = new PrismaClient();
+  const runtimeUrl = buildRuntimeDatabaseUrl(process.env.DATABASE_URL);
+  const prisma = new PrismaClient(runtimeUrl ? { datasourceUrl: runtimeUrl } : undefined);
 
   try {
     const existing = await prisma.user.findUnique({

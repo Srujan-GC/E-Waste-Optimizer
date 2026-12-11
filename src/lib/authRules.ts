@@ -279,6 +279,9 @@ export type DatabaseEnvValidationResult = {
   configured: boolean;
   status: "missing" | "placeholder" | "invalid_url" | "ready";
   message: string;
+  isNeon?: boolean;
+  sslConfigured?: boolean;
+  isPooled?: boolean;
 };
 
 export function validateDatabaseEnv(rawDatabaseUrl: string | undefined): DatabaseEnvValidationResult {
@@ -309,10 +312,50 @@ export function validateDatabaseEnv(rawDatabaseUrl: string | undefined): Databas
       message: "DATABASE_URL must be a valid postgresql:// or postgres:// connection string.",
     };
   }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return {
+      configured: false,
+      status: "invalid_url",
+      message: "DATABASE_URL could not be parsed as a valid PostgreSQL connection string.",
+    };
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  const isNeon = host.includes("neon.tech");
+  const isPooled = host.includes("-pooler.");
+  const sslMode = (parsed.searchParams.get("sslmode") || "").toLowerCase();
+  const sslParam = (parsed.searchParams.get("ssl") || "").toLowerCase();
+  const sslConfigured =
+    sslMode === "require" ||
+    sslMode === "verify-full" ||
+    sslMode === "verify-ca" ||
+    sslParam === "true";
+
+  if (isNeon && !sslConfigured) {
+    return {
+      configured: true,
+      status: "ready",
+      isNeon,
+      sslConfigured,
+      isPooled,
+      message:
+        "Neon DATABASE_URL detected; append ?sslmode=require if TLS connection errors occur.",
+    };
+  }
+
   return {
     configured: true,
     status: "ready",
-    message: "PostgreSQL DATABASE_URL configured.",
+    isNeon,
+    sslConfigured,
+    isPooled,
+    message: isNeon
+      ? "Neon PostgreSQL DATABASE_URL configured."
+      : "PostgreSQL DATABASE_URL configured.",
   };
 }
 
@@ -353,5 +396,238 @@ export function validateGoogleOAuthEnv(
     configured: true,
     status: "ready",
     message: "Google OAuth 2.0 credentials configured.",
+  };
+}
+
+export function buildRuntimeDatabaseUrl(rawDatabaseUrl: string | undefined): string {
+  const url = (rawDatabaseUrl || "").trim();
+  if (!url || !/^postgres(ql)?:\/\//i.test(url)) {
+    return url;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return url;
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (!host.includes("neon.tech")) {
+    return url;
+  }
+
+  if (!parsed.searchParams.has("sslmode")) {
+    parsed.searchParams.set("sslmode", "require");
+  }
+  if (host.includes("-pooler.") && !parsed.searchParams.has("pgbouncer")) {
+    parsed.searchParams.set("pgbouncer", "true");
+  }
+  if (!parsed.searchParams.has("connect_timeout")) {
+    parsed.searchParams.set("connect_timeout", "15");
+  }
+  if (!parsed.searchParams.has("pool_timeout")) {
+    parsed.searchParams.set("pool_timeout", "20");
+  }
+  if (!parsed.searchParams.has("connection_limit")) {
+    parsed.searchParams.set("connection_limit", "5");
+  }
+
+  return parsed.toString();
+}
+
+export function isTransientPrismaConnectionError(errorOrMessage: unknown): boolean {
+  if (!errorOrMessage) return false;
+
+  const code =
+    typeof errorOrMessage === "object" &&
+    errorOrMessage !== null &&
+    "code" in errorOrMessage
+      ? String((errorOrMessage as { code?: unknown }).code || "")
+      : "";
+
+  if (code === "P1001" || code === "P1002" || code === "P1008" || code === "P1017") {
+    return true;
+  }
+
+  const message =
+    typeof errorOrMessage === "string"
+      ? errorOrMessage
+      : errorOrMessage instanceof Error
+        ? errorOrMessage.message
+        : String(errorOrMessage);
+
+  const lower = message.toLowerCase();
+  return (
+    lower.includes("connection reset by peer") ||
+    lower.includes("connectionreset") ||
+    lower.includes("econnreset") ||
+    lower.includes("code: 104") ||
+    lower.includes("server has closed the connection") ||
+    lower.includes("connection closed") ||
+    lower.includes("broken pipe") ||
+    lower.includes("can't reach database server") ||
+    lower.includes("timed out fetching a new connection")
+  );
+}
+
+export function isAllowedMutationOrigin(params: {
+  originHeader: string | undefined;
+  hasSessionCookie: boolean;
+  allowedOrigins: ReadonlySet<string>;
+}): boolean {
+  const rawOrigin = (params.originHeader || "").trim();
+  if (!rawOrigin) {
+    // Reject missing Origin on cookie-authenticated mutations (SameSite=None CSRF defense).
+    return !params.hasSessionCookie;
+  }
+  try {
+    const parsedOrigin = new URL(rawOrigin).origin;
+    return params.allowedOrigins.has(parsedOrigin);
+  } catch {
+    return false;
+  }
+}
+
+export type GoogleIdTokenClaimsInput = {
+  iss?: unknown;
+  aud?: unknown;
+  azp?: unknown;
+  sub?: unknown;
+  email?: unknown;
+  email_verified?: unknown;
+  nonce?: unknown;
+  name?: unknown;
+  picture?: unknown;
+  exp?: unknown;
+  iat?: unknown;
+};
+
+export type GoogleIdTokenClaimValidation =
+  | {
+      ok: true;
+      sub: string;
+      email: string;
+      name: string | null;
+      picture: string | null;
+    }
+  | {
+      ok: false;
+      reason: string;
+    };
+
+export function validateGoogleIdTokenClaims(
+  claims: GoogleIdTokenClaimsInput,
+  options: {
+    expectedClientId: string;
+    expectedNonce?: string;
+    nowSeconds?: number;
+  }
+): GoogleIdTokenClaimValidation {
+  const nowSeconds = options.nowSeconds ?? Math.floor(Date.now() / 1000);
+  const iss = typeof claims.iss === "string" ? claims.iss.trim() : "";
+  if (iss !== "https://accounts.google.com" && iss !== "accounts.google.com") {
+    return { ok: false, reason: "Invalid Google ID token issuer." };
+  }
+
+  const expectedClientId = options.expectedClientId.trim();
+  const audMatches = Array.isArray(claims.aud)
+    ? claims.aud.includes(expectedClientId) && claims.azp === expectedClientId
+    : claims.aud === expectedClientId;
+  if (!expectedClientId || !audMatches) {
+    return { ok: false, reason: "Google ID token audience mismatch." };
+  }
+
+  const exp = typeof claims.exp === "number" ? claims.exp : Number(claims.exp);
+  if (!Number.isFinite(exp) || exp <= nowSeconds) {
+    return { ok: false, reason: "Google ID token has expired." };
+  }
+
+  if (claims.iat !== undefined) {
+    const iat = typeof claims.iat === "number" ? claims.iat : Number(claims.iat);
+    if (Number.isFinite(iat) && iat > nowSeconds + 300) {
+      return { ok: false, reason: "Google ID token issued-at timestamp is invalid." };
+    }
+  }
+
+  if (options.expectedNonce) {
+    const tokenNonce = typeof claims.nonce === "string" ? claims.nonce : "";
+    if (!tokenNonce || tokenNonce !== options.expectedNonce) {
+      return { ok: false, reason: "Google ID token nonce mismatch." };
+    }
+  }
+
+  const sub = typeof claims.sub === "string" ? claims.sub.trim() : "";
+  const email = typeof claims.email === "string" ? claims.email.trim().toLowerCase() : "";
+  const emailVerified = claims.email_verified === true || claims.email_verified === "true";
+
+  if (!sub || !isValidEmail(email) || !emailVerified) {
+    return { ok: false, reason: "Google ID token missing verified email or subject." };
+  }
+
+  return {
+    ok: true,
+    sub,
+    email,
+    name: typeof claims.name === "string" && claims.name.trim() ? claims.name.trim() : null,
+    picture:
+      typeof claims.picture === "string" && claims.picture.trim() ? claims.picture.trim() : null,
+  };
+}
+
+export function normalizeOAuthEnvValue(raw: string | undefined): string {
+  const trimmed = (raw || "").trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+      (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+export function classifyGoogleTokenError(params: {
+  httpStatus: number;
+  error?: unknown;
+  errorDescription?: unknown;
+  redirectUri: string;
+}): {
+  googleError: string;
+  googleDescription: string;
+  userMessage: string;
+} {
+  const googleError = String(params.error || `http_${params.httpStatus}`).trim();
+  const googleDescription = String(params.errorDescription || "").trim();
+
+  if (googleError === "redirect_uri_mismatch") {
+    return {
+      googleError,
+      googleDescription,
+      userMessage: `Google OAuth redirect_uri_mismatch for ${params.redirectUri}. Verify that exact Authorized Redirect URI in Google Cloud Console.`,
+    };
+  }
+  if (googleError === "invalid_client") {
+    return {
+      googleError,
+      googleDescription,
+      userMessage:
+        "Google OAuth invalid_client: GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET does not match an active Web Client in Google Cloud Console. Verify GOOGLE_CLIENT_SECRET in AI Studio Secrets.",
+    };
+  }
+  if (googleError === "invalid_grant") {
+    return {
+      googleError,
+      googleDescription,
+      userMessage:
+        "Google authorization code expired, was already used, or failed PKCE verification (invalid_grant). Please try signing in again.",
+    };
+  }
+  return {
+    googleError,
+    googleDescription,
+    userMessage: googleDescription
+      ? `Google token exchange failed (${googleError}): ${googleDescription}`
+      : `Google token exchange failed (${googleError}).`,
   };
 }

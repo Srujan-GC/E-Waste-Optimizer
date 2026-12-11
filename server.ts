@@ -10,11 +10,13 @@ import {
 import { getPrisma, probeDatabaseConnection } from "./src/lib/prisma.ts";
 import { checkRateLimit } from "./src/lib/rateLimit.ts";
 import {
+  SESSION_COOKIE_NAME,
   buildGoogleAuthorizeUrl,
   createDbSession,
   getAuthenticatedProfile,
   handleGoogleOAuthCallback,
   hashPassword,
+  probeGoogleOAuthConfig,
   requireAdmin,
   requireAuth,
   revokeSessionFromRequest,
@@ -24,6 +26,7 @@ import {
 import {
   evaluatePasswordStrength,
   extractUserProfileFields,
+  isAllowedMutationOrigin,
   isValidEmail,
 } from "./src/lib/authRules.ts";
 
@@ -34,15 +37,31 @@ const IS_PRODUCTION = process.env.NODE_ENV === "production";
 const PUBLIC_DATA_DIR = path.resolve(import.meta.dirname, "public", "data");
 
 function isTrustedOrigin(req: Request): boolean {
-  const origin = req.get("origin");
-  if (!origin) return true;
-  const host = req.get("x-forwarded-host") || req.get("host");
-  if (!host) return false;
-  try {
-    return new URL(origin).host === host;
-  } catch {
-    return false;
+  const allowedOrigins = new Set<string>();
+  for (const candidate of [process.env.APP_URL, process.env.AUTH_URL]) {
+    const raw = (candidate || "").trim();
+    if (!raw) continue;
+    try {
+      allowedOrigins.add(new URL(raw).origin);
+    } catch {
+      // ignore malformed configured base URL
+    }
   }
+  const forwardedHost = req.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const host = forwardedHost || req.get("host")?.trim();
+  if (host) {
+    const proto = String(req.get("x-forwarded-proto") || req.protocol || "http")
+      .split(",")[0]
+      ?.trim()
+      .toLowerCase();
+    allowedOrigins.add(`${proto === "https" ? "https" : "http"}://${host}`);
+  }
+
+  return isAllowedMutationOrigin({
+    originHeader: req.get("origin"),
+    hasSessionCookie: Boolean(req.cookies?.[SESSION_COOKIE_NAME]),
+    allowedOrigins,
+  });
 }
 
 function getClientIp(req: Request): string {
@@ -448,6 +467,15 @@ async function createServer() {
   });
 
   // ---------- AUTHENTICATION & GOOGLE OAUTH 2.0 ----------
+
+  app.get("/api/auth/oauth-check", async (req, res) => {
+    try {
+      const report = await probeGoogleOAuthConfig(req);
+      res.json(report);
+    } catch {
+      res.status(500).json({ error: "Could not probe Google OAuth token endpoint." });
+    }
+  });
 
   app.get("/api/auth/url", (req, res) => {
     const dbStatus = getDatabaseConfigStatus();
@@ -1502,16 +1530,20 @@ async function createServer() {
       res.status(400).json({ error: "Invalid ward id." });
       return;
     }
-    await prisma.ward.delete({ where: { id } });
-    await prisma.adminAuditLog.create({
-      data: {
-        adminUserId: req.authUser.id,
-        action: "DELETE_WARD",
-        targetType: "ward",
-        targetId: String(id),
-      },
-    });
-    res.status(204).send();
+    try {
+      await prisma.ward.delete({ where: { id } });
+      await prisma.adminAuditLog.create({
+        data: {
+          adminUserId: req.authUser.id,
+          action: "DELETE_WARD",
+          targetType: "ward",
+          targetId: String(id),
+        },
+      });
+      res.status(204).send();
+    } catch {
+      res.status(404).json({ error: "Ward not found or cannot be deleted." });
+    }
   });
 
   app.post("/api/bins", requireAdmin, async (req: AuthenticatedRequest, res) => {
@@ -1683,16 +1715,20 @@ async function createServer() {
       return;
     }
     const binId = String(req.params.id);
-    await prisma.ewasteBin.delete({ where: { id: binId } });
-    await prisma.adminAuditLog.create({
-      data: {
-        adminUserId: req.authUser.id,
-        action: "DELETE_BIN",
-        targetType: "ewaste_bin",
-        targetId: binId,
-      },
-    });
-    res.status(204).send();
+    try {
+      await prisma.ewasteBin.delete({ where: { id: binId } });
+      await prisma.adminAuditLog.create({
+        data: {
+          adminUserId: req.authUser.id,
+          action: "DELETE_BIN",
+          targetType: "ewaste_bin",
+          targetId: binId,
+        },
+      });
+      res.status(204).send();
+    } catch {
+      res.status(404).json({ error: "Bin not found." });
+    }
   });
 
   app.post("/api/admin/centres", requireAdmin, async (req: AuthenticatedRequest, res) => {
@@ -1788,16 +1824,20 @@ async function createServer() {
       return;
     }
     const id = String(req.params.id);
-    await prisma.collectionCentre.delete({ where: { id } });
-    await prisma.adminAuditLog.create({
-      data: {
-        adminUserId: req.authUser.id,
-        action: "DELETE_CENTRE",
-        targetType: "collection_centre",
-        targetId: id,
-      },
-    });
-    res.status(204).send();
+    try {
+      await prisma.collectionCentre.delete({ where: { id } });
+      await prisma.adminAuditLog.create({
+        data: {
+          adminUserId: req.authUser.id,
+          action: "DELETE_CENTRE",
+          targetType: "collection_centre",
+          targetId: id,
+        },
+      });
+      res.status(204).send();
+    } catch {
+      res.status(404).json({ error: "Collection centre not found." });
+    }
   });
 
   app.patch("/api/admin/reports/:id", requireAdmin, async (req: AuthenticatedRequest, res) => {

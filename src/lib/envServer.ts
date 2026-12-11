@@ -1,11 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
+import { validateDatabaseEnv, validateGoogleOAuthEnv } from "./authRules.ts";
 
 let envLoaded = false;
 
 /**
  * Loads `.env` and `.env.local` for Express / CLI / Prisma Node scripts.
- * Existing shell environment variables take precedence; `.env.local` overrides `.env`.
+ * Precedence: shell environment > `.env.local` > `.env`.
+ * Empty values never clobber non-empty variables from lower-precedence files.
  */
 export function ensureServerEnvLoaded(): void {
   if (envLoaded) return;
@@ -37,7 +39,11 @@ export function ensureServerEnvLoaded(): void {
         ) {
           value = value.slice(1, -1);
         }
-        process.env[key] = value;
+        if (value !== "") {
+          process.env[key] = value;
+        } else if (process.env[key] === undefined) {
+          process.env[key] = "";
+        }
       }
     } catch {
       // Ignore unreadable env files safely
@@ -47,66 +53,13 @@ export function ensureServerEnvLoaded(): void {
 
 export function getDatabaseConfigStatus() {
   ensureServerEnvLoaded();
-  const raw = (process.env.DATABASE_URL || "").trim();
-  if (!raw) {
-    return {
-      configured: false,
-      status: "missing" as const,
-      message: "DATABASE_URL is not configured in .env.local.",
-    };
-  }
-  const lower = raw.toLowerCase();
-  if (
-    lower.includes("your_password") ||
-    lower.includes("<password>") ||
-    lower.includes("placeholder")
-  ) {
-    return {
-      configured: false,
-      status: "placeholder" as const,
-      message: "Replace placeholder credentials in DATABASE_URL before connecting.",
-    };
-  }
-  if (!/^postgres(ql)?:\/\//i.test(raw)) {
-    return {
-      configured: false,
-      status: "invalid_url" as const,
-      message: "DATABASE_URL must begin with postgresql:// or postgres://.",
-    };
-  }
-  return {
-    configured: true,
-    status: "ready" as const,
-    message: "PostgreSQL DATABASE_URL configured.",
-  };
+  return validateDatabaseEnv(process.env.DATABASE_URL);
 }
 
 export function getGoogleOAuthConfigStatus() {
   ensureServerEnvLoaded();
-  const clientId = (process.env.GOOGLE_CLIENT_ID || "").trim();
-  const clientSecret = (process.env.GOOGLE_CLIENT_SECRET || "").trim();
-  if (!clientId || !clientSecret) {
-    return {
-      configured: false,
-      status: "missing" as const,
-      message:
-        "Google OAuth credentials (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET) are not configured yet in .env.local.",
-    };
-  }
-  if (
-    clientId.toLowerCase().includes("your_") ||
-    clientSecret.toLowerCase().includes("your_")
-  ) {
-    return {
-      configured: false,
-      status: "placeholder" as const,
-      message:
-        "Replace placeholder GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET values in .env.local.",
-    };
-  }
-  return {
-    configured: true,
-    status: "ready" as const,
-    message: "Google OAuth 2.0 configured.",
-  };
+  return validateGoogleOAuthEnv(
+    process.env.GOOGLE_CLIENT_ID,
+    process.env.GOOGLE_CLIENT_SECRET
+  );
 }
