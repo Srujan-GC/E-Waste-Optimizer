@@ -433,14 +433,20 @@ function renderOAuthCallbackHtml(options: {
   <script>
     (function () {
       var payload = ${safePayload};
+      var sent = false;
       try {
-        if (window.opener && window.opener !== window) {
+        if (window.opener && !window.opener.closed) {
           window.opener.postMessage(payload, window.location.origin);
-          window.close();
-          return;
+          sent = true;
         }
       } catch (e) {}
-      window.location.replace(${options.ok ? safeRedirect : safeErrorRedirect});
+      if (sent) {
+        setTimeout(function () {
+          window.close();
+        }, 300);
+      } else {
+        window.location.replace(${options.ok ? safeRedirect : safeErrorRedirect});
+      }
     })();
   </script>
 </body>

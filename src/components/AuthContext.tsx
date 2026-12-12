@@ -123,10 +123,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         throw new Error(payload.error || "Google OAuth 2.0 is not configured on the server.");
       }
 
-      const isMobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.innerWidth < 768;
-      if (isMobile) {
+      const isMobileOrTouch =
+        /Mobi|Android|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
+        (typeof navigator.maxTouchPoints === "number" && navigator.maxTouchPoints > 0) ||
+        (typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches) ||
+        window.innerWidth < 820;
+
+      if (isMobileOrTouch) {
         window.location.href = payload.url;
-        return;
+        // Keep pending promise so callers remain in loading state while browser navigates
+        return new Promise<void>(() => {});
       }
 
       const popup = window.open(
@@ -135,9 +141,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         "width=520,height=640,menubar=no,toolbar=no,location=yes"
       );
 
-      if (!popup) {
+      if (!popup || popup.closed) {
         window.location.href = payload.url;
-        return;
+        return new Promise<void>(() => {});
       }
 
       await new Promise<void>((resolve, reject) => {
@@ -150,7 +156,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         const onMessage = async (event: MessageEvent) => {
           if (event.origin !== window.location.origin) return;
-          if (event.source !== popup) return;
           const data = event.data as { type?: string; message?: string } | null;
           if (!data || !data.type) return;
 
@@ -174,6 +179,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (popup.closed && !settled) {
             settled = true;
             cleanup();
+            // Allow a short delay in case the session cookie or message is finalizing
+            await new Promise((r) => setTimeout(r, 250));
             const current = await refreshUser();
             if (current) {
               resolve();
