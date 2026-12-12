@@ -49,6 +49,53 @@ export type RewardTransaction = {
   createdAt: string;
 };
 
+export type AdminOverviewStats = {
+  totalUsers: number;
+  adminUsers: number;
+  totalBins: number;
+  binsNeedingPickup: number;
+  pendingReports: number;
+  totalReports: number;
+  totalPickups: number;
+  pendingPickups: number;
+  scheduledPickups: number;
+  completedPickups: number;
+  cancelledPickups: number;
+  totalCentres: number;
+  verifiedCentres: number;
+  totalRecyclers: number;
+  totalWards: number;
+  totalDwccs: number;
+  totalAuditLogs: number;
+};
+
+export type AdminUserSummary = {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  wardName: string;
+  corporation: string | null;
+  ecoPoints: number;
+  provider: string;
+  emailVerified: boolean;
+  pickupsCount: number;
+  reportsCount: number;
+  createdAt: string;
+};
+
+export type AdminAuditLogEntry = {
+  id: string;
+  adminUserId: string | null;
+  adminName: string;
+  adminEmail: string | null;
+  action: string;
+  targetType: string;
+  targetId: string | null;
+  details: Record<string, unknown> | null;
+  createdAt: string;
+};
+
 export type AuthUser = {
   id: string | number;
   fullName: string;
@@ -557,16 +604,17 @@ export async function submitBinReport(formData: FormData): Promise<string> {
 export async function updateReportStatus(
   reportId: number | string,
   reviewStatus: BinReport["reviewStatus"],
-  applyToBin = false
+  applyToBin = false,
+  decision?: "approved" | "rejected" | "resolved"
 ): Promise<BinReport[]> {
   await apiFetch<BinReport>(`/api/admin/reports/${reportId}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ reviewStatus, applyToBin }),
+    body: JSON.stringify({ reviewStatus, applyToBin, decision }),
   });
   realBinsCache = null;
   notifyDataChanged();
-  return fetchReports();
+  return fetchAdminReports();
 }
 
 // ---------- PICKUPS ----------
@@ -614,7 +662,49 @@ export async function updatePickupStatus(
     body: JSON.stringify({ status }),
   });
   notifyDataChanged();
-  return fetchPickups();
+  return fetchAdminPickups();
+}
+
+// ---------- ADMIN CONSOLE DATA FETCHERS ----------
+
+export async function fetchAdminOverview(): Promise<AdminOverviewStats | null> {
+  try {
+    return await apiFetch<AdminOverviewStats>("/api/admin/overview");
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchAdminUsers(): Promise<AdminUserSummary[]> {
+  try {
+    return await apiFetch<AdminUserSummary[]>("/api/admin/users");
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchAdminAuditLogs(): Promise<AdminAuditLogEntry[]> {
+  try {
+    return await apiFetch<AdminAuditLogEntry[]>("/api/admin/audit-logs");
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchAdminReports(): Promise<BinReport[]> {
+  try {
+    return await apiFetch<BinReport[]>("/api/admin/reports");
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchAdminPickups(): Promise<PickupBooking[]> {
+  try {
+    return await apiFetch<PickupBooking[]>("/api/admin/pickups");
+  } catch {
+    return [];
+  }
 }
 
 // ---------- POSTGRESQL AUTHENTICATION & PROFILE SYNC ----------

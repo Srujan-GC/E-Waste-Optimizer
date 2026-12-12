@@ -1364,27 +1364,132 @@ async function createServer() {
     });
   });
 
+  app.get("/api/admin/overview", requireAdmin, async (_req, res) => {
+    const prisma = getPrisma();
+    if (!prisma) {
+      res.status(503).json({ error: dbUnavailableMessage() });
+      return;
+    }
+    try {
+      const [
+        totalUsers,
+        adminUsers,
+        totalBins,
+        binsNeedingPickup,
+        pendingReports,
+        totalReports,
+        totalPickups,
+        pendingPickups,
+        scheduledPickups,
+        completedPickups,
+        cancelledPickups,
+        totalCentres,
+        verifiedCentres,
+        totalRecyclers,
+        totalWards,
+        totalDwccs,
+        totalAuditLogs,
+      ] = await Promise.all([
+        prisma.user.count(),
+        prisma.user.count({ where: { role: "ADMIN" } }),
+        prisma.ewasteBin.count(),
+        prisma.ewasteBin.count({
+          where: {
+            OR: [{ status: "needs_pickup" }, { fillLevel: { gte: 80 } }],
+          },
+        }),
+        prisma.binReport.count({ where: { reviewStatus: "pending" } }),
+        prisma.binReport.count(),
+        prisma.pickupRequest.count(),
+        prisma.pickupRequest.count({ where: { status: "pending" } }),
+        prisma.pickupRequest.count({ where: { status: "scheduled" } }),
+        prisma.pickupRequest.count({ where: { status: "completed" } }),
+        prisma.pickupRequest.count({ where: { status: "cancelled" } }),
+        prisma.collectionCentre.count(),
+        prisma.collectionCentre.count({
+          where: {
+            verificationStatus: {
+              in: ["VERIFIED", "verified_government", "verified_cpcb"],
+            },
+          },
+        }),
+        prisma.authorizedRecycler.count(),
+        prisma.ward.count(),
+        prisma.dwccCentre.count(),
+        prisma.adminAuditLog.count(),
+      ]);
+
+      res.json({
+        totalUsers,
+        adminUsers,
+        totalBins,
+        binsNeedingPickup,
+        pendingReports,
+        totalReports,
+        totalPickups,
+        pendingPickups,
+        scheduledPickups,
+        completedPickups,
+        cancelledPickups,
+        totalCentres,
+        verifiedCentres,
+        totalRecyclers,
+        totalWards,
+        totalDwccs,
+        totalAuditLogs,
+      });
+    } catch {
+      res.status(500).json({ error: "Failed to load admin overview metrics." });
+    }
+  });
+
   app.get("/api/admin/users", requireAdmin, async (_req, res) => {
     const prisma = getPrisma();
     if (!prisma) {
       res.status(503).json({ error: dbUnavailableMessage() });
       return;
     }
-    const users = await prisma.user.findMany({
-      orderBy: { createdAt: "desc" },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        wardName: true,
-        corporation: true,
-        ecoPoints: true,
-        provider: true,
-        createdAt: true,
-      },
-    });
-    res.json(users);
+    try {
+      const users = await prisma.user.findMany({
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          wardName: true,
+          corporation: true,
+          ecoPoints: true,
+          provider: true,
+          emailVerified: true,
+          createdAt: true,
+          _count: {
+            select: {
+              pickupRequests: true,
+              binReports: true,
+            },
+          },
+        },
+      });
+      res.json(
+        users.map((u) => ({
+          id: u.id,
+          name: u.name,
+          email: u.email,
+          role: u.role,
+          wardName: u.wardName,
+          corporation: u.corporation,
+          ecoPoints: u.ecoPoints,
+          provider: u.provider,
+          emailVerified: Boolean(u.emailVerified),
+          pickupsCount: u._count.pickupRequests,
+          reportsCount: u._count.binReports,
+          createdAt: u.createdAt.toISOString(),
+        }))
+      );
+    } catch {
+      res.status(500).json({ error: "Failed to load registered users." });
+    }
   });
 
   app.get("/api/admin/audit-logs", requireAdmin, async (_req, res) => {
@@ -1393,11 +1498,35 @@ async function createServer() {
       res.status(503).json({ error: dbUnavailableMessage() });
       return;
     }
-    const logs = await prisma.adminAuditLog.findMany({
-      orderBy: { createdAt: "desc" },
-      take: 100,
-    });
-    res.json(logs);
+    try {
+      const logs = await prisma.adminAuditLog.findMany({
+        orderBy: { createdAt: "desc" },
+        take: 150,
+        include: {
+          adminUser: {
+            select: {
+              name: true,
+              email: true,
+            },
+          },
+        },
+      });
+      res.json(
+        logs.map((log) => ({
+          id: log.id,
+          adminUserId: log.adminUserId,
+          adminName: log.adminUser?.name || "System / CLI",
+          adminEmail: log.adminUser?.email || null,
+          action: log.action,
+          targetType: log.targetType,
+          targetId: log.targetId,
+          details: log.details,
+          createdAt: log.createdAt.toISOString(),
+        }))
+      );
+    } catch {
+      res.status(500).json({ error: "Failed to load admin audit logs." });
+    }
   });
 
   app.get("/api/admin/reports", requireAdmin, async (_req, res) => {
@@ -1849,6 +1978,14 @@ async function createServer() {
     const id = String(req.params.id);
     const reviewStatus = req.body?.reviewStatus;
     const applyToBin = Boolean(req.body?.applyToBin);
+    const rawDecision = typeof req.body?.decision === "string" ? req.body.decision.trim().toLowerCase() : "";
+    const decision =
+      reviewStatus === "verified"
+        ? "approved"
+        : rawDecision === "rejected"
+          ? "rejected"
+          : "resolved";
+
     if (!["pending", "verified", "resolved"].includes(reviewStatus)) {
       res.status(400).json({ error: "Invalid reviewStatus." });
       return;
@@ -1883,7 +2020,7 @@ async function createServer() {
         });
       }
 
-      if (applyToBin && existing.binId) {
+      if (reviewStatus === "verified" && applyToBin && existing.binId) {
         const now = new Date();
         await tx.ewasteBin.update({
           where: { id: existing.binId },
@@ -1913,10 +2050,16 @@ async function createServer() {
       await tx.adminAuditLog.create({
         data: {
           adminUserId: req.authUser!.id,
-          action: "REVIEW_BIN_REPORT",
+          action: decision === "rejected" ? "REJECT_BIN_REPORT" : "REVIEW_BIN_REPORT",
           targetType: "bin_report",
           targetId: id,
-          details: { reviewStatus, applyToBin },
+          details: {
+            reviewStatus,
+            decision,
+            applyToBin: reviewStatus === "verified" && applyToBin,
+            wardName: existing.wardName,
+            binLocation: existing.binLocation,
+          },
         },
       });
 
@@ -1990,9 +2133,10 @@ async function createServer() {
       res.status(503).json({ error: dbUnavailableMessage() });
       return;
     }
+    const datasetName = String(req.body?.datasetName || "GIS Dataset Import");
     const created = await prisma.dataImportLog.create({
       data: {
-        datasetName: String(req.body?.datasetName || "GIS Dataset Import"),
+        datasetName,
         sourceUrl: req.body?.sourceUrl ? String(req.body.sourceUrl) : null,
         recordsImported: Number(req.body?.recordsImported || 0),
         recordsUpdated: Number(req.body?.recordsUpdated || 0),
@@ -2000,6 +2144,19 @@ async function createServer() {
         recordsDuplicate: Number(req.body?.recordsDuplicate || 0),
         importStatus: String(req.body?.importStatus || "success"),
         errorDetails: req.body?.errorDetails ? String(req.body.errorDetails) : null,
+      },
+    });
+    await prisma.adminAuditLog.create({
+      data: {
+        adminUserId: req.authUser.id,
+        action: "IMPORT_GIS_DATASET",
+        targetType: "data_import_log",
+        targetId: created.id,
+        details: {
+          datasetName,
+          recordsImported: created.recordsImported,
+          importStatus: created.importStatus,
+        },
       },
     });
     res.status(201).json(created);

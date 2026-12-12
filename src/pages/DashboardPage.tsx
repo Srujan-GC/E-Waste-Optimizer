@@ -103,6 +103,7 @@ export default function DashboardPage() {
             <img
               src={user.avatarUrl}
               alt={user.fullName}
+              referrerPolicy="no-referrer"
               style={{
                 width: 50,
                 height: 50,
@@ -183,8 +184,8 @@ export default function DashboardPage() {
           </Link>
 
           {user?.role === "ADMIN" && (
-            <Link className="btn light" to="/admin">
-              Admin console
+            <Link className="btn" to="/admin">
+              Admin Dashboard
             </Link>
           )}
 

@@ -28,7 +28,7 @@ export default function Nav() {
   }
 
   const primaryHref = user ? (user.role === "ADMIN" ? "/admin" : "/dashboard") : "/login";
-  const primaryLabel = user ? (user.role === "ADMIN" ? "Admin console" : "My dashboard") : "Sign in";
+  const primaryLabel = user ? (user.role === "ADMIN" ? "Admin Dashboard" : "My dashboard") : "Sign in";
 
   return (
     <div className={`nav-wrap ${scrolled ? "scrolled" : ""}`}>
@@ -100,6 +100,7 @@ export default function Nav() {
                 <img
                   src={user.avatarUrl}
                   alt={user.fullName}
+                  referrerPolicy="no-referrer"
                   style={{ width: 20, height: 20, borderRadius: "50%", objectFit: "cover" }}
                 />
               ) : (
@@ -159,14 +160,14 @@ export default function Nav() {
         </NavLink>
         {user ? (
           <>
+            {user.role === "ADMIN" && (
+              <NavLink to="/admin" onClick={() => setMenuOpen(false)}>
+                Admin Dashboard
+              </NavLink>
+            )}
             <NavLink to="/profile" onClick={() => setMenuOpen(false)}>
               My profile ({user.fullName.split(" ")[0]})
             </NavLink>
-            {user.role === "ADMIN" && (
-              <NavLink to="/admin" onClick={() => setMenuOpen(false)}>
-                Admin console
-              </NavLink>
-            )}
             <button
               type="button"
               onClick={handleSignOut}
