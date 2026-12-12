@@ -123,6 +123,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         throw new Error(payload.error || "Google OAuth 2.0 is not configured on the server.");
       }
 
+      const isMobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.innerWidth < 768;
+      if (isMobile) {
+        window.location.href = payload.url;
+        return;
+      }
+
       const popup = window.open(
         payload.url,
         "ewaste_google_oauth",
@@ -130,13 +136,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       );
 
       if (!popup) {
-        throw new Error(
-          "Popup was blocked by your browser. Please allow popups for this site to sign in with Google."
-        );
+        window.location.href = payload.url;
+        return;
       }
 
       await new Promise<void>((resolve, reject) => {
         let settled = false;
+        const errRef = `oauth_ref_${Math.random().toString(36).slice(2, 8)}`;
         const cleanup = () => {
           window.removeEventListener("message", onMessage);
           window.clearInterval(pollTimer);
@@ -160,7 +166,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           } else if (data.type === "OAUTH_AUTH_ERROR") {
             settled = true;
             cleanup();
-            reject(new Error(data.message || "Google sign-in did not complete."));
+            reject(new Error(`${data.message || "Google sign-in did not complete."} [Ref: ${errRef}]`));
           }
         };
 
@@ -172,7 +178,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             if (current) {
               resolve();
             } else {
-              reject(new Error("Google sign-in was cancelled."));
+              reject(new Error(`Google sign-in session was closed or interrupted before completion. [Ref: ${errRef}]`));
             }
           }
         }, 350);
