@@ -533,3 +533,17 @@ model AdminAuditLog {
   @@index([createdAt(sort: Desc)])
   @@map("admin_audit_logs")
 }
+
+model OAuthState {
+  state        String   @id
+  codeVerifier String   @map("code_verifier")
+  nonceHash    String   @map("nonce_hash")
+  oidcNonce    String   @map("oidc_nonce")
+  nextPath     String   @default("/dashboard") @map("next_path")
+  redirectUri  String   @map("redirect_uri")
+  expiresAt    DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([expiresAt])
+  @@map("oauth_states")
+}

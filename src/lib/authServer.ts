@@ -16,18 +16,8 @@ export const SESSION_COOKIE_NAME = "ewaste_session";
 export const OAUTH_NONCE_COOKIE_NAME = "ewaste_oauth_nonce";
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
-const MAX_OAUTH_STATES = 500;
 const GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs";
 const GOOGLE_JWKS_TTL_MS = 60 * 60 * 1000;
-
-type OAuthStateRecord = {
-  codeVerifier: string;
-  nonceHash: string;
-  oidcNonce: string;
-  nextPath: string;
-  redirectUri: string;
-  expiresAt: number;
-};
 
 type GoogleJwk = crypto.JsonWebKey & {
   kid?: string;
@@ -37,7 +27,6 @@ type GoogleJwk = crypto.JsonWebKey & {
 
 const globalAuthStore = globalThis as unknown as {
   __ewasteAuthSecret?: Buffer;
-  __ewasteOAuthStates?: Map<string, OAuthStateRecord>;
   __googleJwksCache?: { keys: GoogleJwk[]; fetchedAt: number };
 };
 
@@ -51,13 +40,6 @@ function getAuthSecret(): Buffer {
     globalAuthStore.__ewasteAuthSecret = crypto.randomBytes(32);
   }
   return globalAuthStore.__ewasteAuthSecret;
-}
-
-function getOAuthStateStore(): Map<string, OAuthStateRecord> {
-  if (!globalAuthStore.__ewasteOAuthStates) {
-    globalAuthStore.__ewasteOAuthStates = new Map();
-  }
-  return globalAuthStore.__ewasteOAuthStates;
 }
 
 export function hashToken(rawToken: string): string {
@@ -328,10 +310,14 @@ export async function requireAdmin(
   next();
 }
 
-export function buildGoogleAuthorizeUrl(req: Request, res: Response, nextPathInput?: string): {
+export async function buildGoogleAuthorizeUrl(
+  req: Request,
+  res: Response,
+  nextPathInput?: string
+): Promise<{
   url: string;
   redirectUri: string;
-} {
+}> {
   ensureServerEnvLoaded();
   const oauthStatus = getGoogleOAuthConfigStatus();
   if (!oauthStatus.configured) {
@@ -352,25 +338,41 @@ export function buildGoogleAuthorizeUrl(req: Request, res: Response, nextPathInp
   const nonce = crypto.randomBytes(24).toString("base64url");
   const oidcNonce = crypto.randomBytes(24).toString("base64url");
   const nonceHash = crypto.createHash("sha256").update(nonce).digest("hex");
+  const expiresAt = new Date(Date.now() + OAUTH_STATE_TTL_MS);
 
-  const store = getOAuthStateStore();
-  const now = Date.now();
-  for (const [k, v] of store.entries()) {
-    if (v.expiresAt <= now) store.delete(k);
+  const prisma = getPrisma();
+  if (prisma) {
+    try {
+      await prisma.oAuthState.deleteMany({
+        where: { expiresAt: { lt: new Date() } },
+      });
+      await prisma.oAuthState.upsert({
+        where: { state },
+        update: {
+          codeVerifier,
+          nonceHash,
+          oidcNonce,
+          nextPath,
+          redirectUri,
+          expiresAt,
+        },
+        create: {
+          state,
+          codeVerifier,
+          nonceHash,
+          oidcNonce,
+          nextPath,
+          redirectUri,
+          expiresAt,
+        },
+      });
+    } catch (err) {
+      console.error("[oauth] stage=state_save_error", err instanceof Error ? err.message : String(err));
+      throw new Error("Could not persist Google OAuth authorization state.", { cause: err });
+    }
+  } else {
+    throw new Error("PostgreSQL database is not configured.");
   }
-  while (store.size >= MAX_OAUTH_STATES) {
-    const oldestKey = store.keys().next().value;
-    if (!oldestKey) break;
-    store.delete(oldestKey);
-  }
-  store.set(state, {
-    codeVerifier,
-    nonceHash,
-    oidcNonce,
-    nextPath,
-    redirectUri,
-    expiresAt: now + OAUTH_STATE_TTL_MS,
-  });
 
   res.cookie(OAUTH_NONCE_COOKIE_NAME, nonce, getCookieOptions(req, OAUTH_STATE_TTL_MS));
 
@@ -456,23 +458,72 @@ export async function handleGoogleOAuthCallback(req: Request, res: Response): Pr
 
   res.clearCookie(OAUTH_NONCE_COOKIE_NAME, getCookieOptions(req));
 
-  if (oauthError) {
-    res
-      .status(400)
-      .type("html")
-      .send(renderOAuthCallbackHtml({ ok: false, message: oauthError }));
+  const prisma = getPrisma();
+  const oauthStatus = getGoogleOAuthConfigStatus();
+  if (!prisma || !oauthStatus.configured) {
+    console.error("[oauth] stage=db_or_oauth_unconfigured");
+    res.status(500).type("html").send(
+      renderOAuthCallbackHtml({
+        ok: false,
+        message: !prisma
+          ? "PostgreSQL database is not configured on the server."
+          : oauthStatus.message,
+      })
+    );
     return;
   }
 
-  const store = getOAuthStateStore();
-  const stateRecord = state ? store.get(state) : undefined;
-  if (state) store.delete(state);
+  if (oauthError) {
+    console.error(`[oauth] stage=google_returned_error error=${oauthError}`);
+    res
+      .status(400)
+      .type("html")
+      .send(renderOAuthCallbackHtml({ ok: false, message: `Google sign-in reported error: ${oauthError}` }));
+    return;
+  }
 
-  if (!stateRecord || stateRecord.expiresAt <= Date.now()) {
+  if (!state) {
+    console.error("[oauth] stage=state_missing");
     res.status(400).type("html").send(
       renderOAuthCallbackHtml({
         ok: false,
-        message: "OAuth state expired or invalid. Please start Google sign-in again.",
+        message: "OAuth state parameter missing. Please start Google sign-in again.",
+      })
+    );
+    return;
+  }
+
+  let stateRecord: {
+    codeVerifier: string;
+    nonceHash: string;
+    oidcNonce: string;
+    nextPath: string;
+    redirectUri: string;
+    expiresAt: Date;
+  } | null = null;
+
+  try {
+    stateRecord = await prisma.$transaction(async (tx) => {
+      const record = await tx.oAuthState.findUnique({
+        where: { state },
+      });
+      if (!record) return null;
+      await tx.oAuthState.delete({ where: { state } });
+      if (record.expiresAt <= new Date()) {
+        return null;
+      }
+      return record;
+    });
+  } catch (err) {
+    console.error("[oauth] stage=state_consume_error", err instanceof Error ? err.message : String(err));
+  }
+
+  if (!stateRecord) {
+    console.error("[oauth] stage=state_not_found_or_expired");
+    res.status(400).type("html").send(
+      renderOAuthCallbackHtml({
+        ok: false,
+        message: "OAuth state expired, invalid, or already used. Please start Google sign-in again.",
       })
     );
     return;
@@ -489,34 +540,22 @@ export async function handleGoogleOAuthCallback(req: Request, res: Response): Pr
       Buffer.from(stateRecord.nonceHash, "utf8")
     )
   ) {
+    console.error("[oauth] stage=nonce_mismatch");
     res.status(400).type("html").send(
       renderOAuthCallbackHtml({
         ok: false,
-        message: "Browser verification failed for Google sign-in. Please allow cookies and retry.",
+        message: "Browser verification failed for Google sign-in (cookie mismatch). Please allow cookies and retry in a standard browser window.",
       })
     );
     return;
   }
 
   if (!code) {
+    console.error("[oauth] stage=code_missing");
     res.status(400).type("html").send(
       renderOAuthCallbackHtml({
         ok: false,
         message: "Missing authorization code from Google.",
-      })
-    );
-    return;
-  }
-
-  const prisma = getPrisma();
-  const oauthStatus = getGoogleOAuthConfigStatus();
-  if (!prisma || !oauthStatus.configured) {
-    res.status(500).type("html").send(
-      renderOAuthCallbackHtml({
-        ok: false,
-        message: !prisma
-          ? "PostgreSQL database is not configured on the server."
-          : oauthStatus.message,
       })
     );
     return;

@@ -477,7 +477,7 @@ async function createServer() {
     }
   });
 
-  app.get("/api/auth/url", (req, res) => {
+  app.get("/api/auth/url", async (req, res) => {
     const dbStatus = getDatabaseConfigStatus();
     if (!dbStatus.configured) {
       res.status(503).json({ error: dbUnavailableMessage() });
@@ -485,7 +485,7 @@ async function createServer() {
     }
     try {
       const nextParam = typeof req.query.next === "string" ? req.query.next : "/dashboard";
-      const { url } = buildGoogleAuthorizeUrl(req, res, nextParam);
+      const { url } = await buildGoogleAuthorizeUrl(req, res, nextParam);
       res.json({ url });
     } catch (err) {
       res.status(503).json({

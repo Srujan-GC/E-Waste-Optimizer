@@ -18,7 +18,7 @@
     "db:import": "node scripts/import-database.mjs",
     "db:verify": "node scripts/verify-migration.mjs",
     "create-admin": "tsx scripts/create-admin.ts",
-    "test:unit": "tsx --test src/lib/authRules.test.ts src/lib/realDataRules.test.ts src/lib/browserGeolocation.test.ts",
+    "test:unit": "tsx --test src/lib/authRules.test.ts src/lib/realDataRules.test.ts src/lib/browserGeolocation.test.ts src/lib/authServer.test.ts",
     "ingest:data": "node scripts/ingest-bengaluru-data.mjs",
     "populate:data": "node scripts/populate-real-bengaluru-data.mjs"
   },
