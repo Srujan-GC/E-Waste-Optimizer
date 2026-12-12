@@ -9,7 +9,7 @@ export default function Footer() {
         style={{ display: "flex", justifyContent: "space-between", gap: 30, flexWrap: "wrap" }}
       >
         <div>
-          <Link to="/brand" className="brand" aria-label="View E-Waste Finder brand identity">
+          <Link to="/brand" className="brand" aria-label="View E-Waste Optimizer brand identity">
             <BrandWordmark
               size="sm"
               variant="app-icon"
@@ -41,10 +41,25 @@ export default function Footer() {
             <Link to="/pickup">Schedule pickup</Link>
           </p>
         </div>
+        <div>
+          <b>Legal &amp; Support</b>
+          <p>
+            <Link to="/about">About Us</Link>
+          </p>
+          <p>
+            <Link to="/contact">Contact Us</Link>
+          </p>
+          <p>
+            <Link to="/privacy">Privacy Policy</Link>
+          </p>
+          <p>
+            <Link to="/terms">Terms &amp; Conditions</Link>
+          </p>
+        </div>
       </div>
       <div className="container">
         <p>
-          E-Waste Finder · Discover nearby e-waste recycling centres, report electronic waste,
+          E-Waste Optimizer · Discover nearby e-waste recycling centres, report electronic waste,
           schedule pickups, and contribute to a cleaner Bengaluru.
         </p>
       </div>

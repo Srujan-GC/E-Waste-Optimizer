@@ -129,7 +129,7 @@ export function classifyGeolocationError(
       code: err?.code ?? 1,
       title: "Location blocked inside embedded preview frame",
       message:
-        "This embedded preview frame restricts browser geolocation via Permissions Policy. Open E-Waste Finder in a full browser tab to use GPS location, or search/click directly on the map below.",
+        "This embedded preview frame restricts browser geolocation via Permissions Policy. Open E-Waste Optimizer in a full browser tab to use GPS location, or search/click directly on the map below.",
       canRetry: true,
       canOpenStandaloneTab: true,
     };

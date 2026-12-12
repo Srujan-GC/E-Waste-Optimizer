@@ -142,7 +142,7 @@ export default function HomePage() {
         <div className="container hero-grid">
           <div ref={heroCopyRef} className="hero-copy-col">
             <span className="eyebrow">
-              <EcoWardLogo size={16} variant="standalone" /> E-Waste Finder · Find. Recycle. Make a Difference.
+              <EcoWardLogo size={16} variant="standalone" /> E-Waste Optimizer · Find. Recycle. Make a Difference.
             </span>
 
             <MotionTextReveal

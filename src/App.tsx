@@ -28,24 +28,32 @@ const ResetPasswordPage = lazy(() => import("@/pages/ResetPasswordPage"));
 const ProfilePage = lazy(() => import("@/pages/ProfilePage"));
 const MyPickupsPage = lazy(() => import("@/pages/MyPickupsPage"));
 const BrandPage = lazy(() => import("@/pages/BrandPage"));
+const PrivacyPolicyPage = lazy(() => import("@/pages/PrivacyPolicyPage"));
+const TermsConditionsPage = lazy(() => import("@/pages/TermsConditionsPage"));
+const AboutUsPage = lazy(() => import("@/pages/AboutUsPage"));
+const ContactUsPage = lazy(() => import("@/pages/ContactUsPage"));
 
 const ROUTE_TITLES: Record<string, string> = {
-  "/": "E-Waste Finder | Find. Recycle. Make a Difference.",
-  "/explore": "Explore Recycling Map | E-Waste Finder",
-  "/wards": "Bengaluru Wards | E-Waste Finder",
-  "/report": "Report E-Waste Bin | E-Waste Finder",
-  "/pickup": "Schedule Pickup | E-Waste Finder",
-  "/my-pickups": "My Pickups | E-Waste Finder",
-  "/rewards": "Eco Rewards & Leaderboard | E-Waste Finder",
-  "/dashboard": "Data Dashboard | E-Waste Finder",
-  "/analytics": "Data Dashboard | E-Waste Finder",
-  "/profile": "My Profile & Account | E-Waste Finder",
-  "/admin": "Admin Console | E-Waste Finder",
-  "/login": "Sign In | E-Waste Finder",
-  "/register": "Create Account | E-Waste Finder",
-  "/auth/callback": "Completing Sign-In | E-Waste Finder",
-  "/reset-password": "Reset Password | E-Waste Finder",
-  "/brand": "Brand Identity | E-Waste Finder",
+  "/": "E-Waste Optimizer | Find. Recycle. Make a Difference.",
+  "/explore": "Explore Recycling Map | E-Waste Optimizer",
+  "/wards": "Bengaluru Wards | E-Waste Optimizer",
+  "/report": "Report E-Waste Bin | E-Waste Optimizer",
+  "/pickup": "Schedule Pickup | E-Waste Optimizer",
+  "/my-pickups": "My Pickups | E-Waste Optimizer",
+  "/rewards": "Eco Rewards & Leaderboard | E-Waste Optimizer",
+  "/dashboard": "Data Dashboard | E-Waste Optimizer",
+  "/analytics": "Data Dashboard | E-Waste Optimizer",
+  "/profile": "My Profile & Account | E-Waste Optimizer",
+  "/admin": "Admin Console | E-Waste Optimizer",
+  "/login": "Sign In | E-Waste Optimizer",
+  "/register": "Create Account | E-Waste Optimizer",
+  "/auth/callback": "Completing Sign-In | E-Waste Optimizer",
+  "/reset-password": "Reset Password | E-Waste Optimizer",
+  "/brand": "Brand Identity | E-Waste Optimizer",
+  "/privacy": "Privacy Policy | E-Waste Optimizer",
+  "/terms": "Terms and Conditions | E-Waste Optimizer",
+  "/about": "About Us | E-Waste Optimizer",
+  "/contact": "Contact Us | E-Waste Optimizer",
 };
 
 function QuotaWarningBanner() {
@@ -78,7 +86,7 @@ function AppShell() {
 
   useEffect(() => {
     document.title =
-      ROUTE_TITLES[location.pathname] ?? "E-Waste Finder | Find. Recycle. Make a Difference.";
+      ROUTE_TITLES[location.pathname] ?? "E-Waste Optimizer | Find. Recycle. Make a Difference.";
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
   }, [location.pathname]);
@@ -140,7 +148,7 @@ function AppShell() {
               <Suspense
                 fallback={
                   <div className="container" style={{ padding: "84px 0" }}>
-                    <EcosystemLoader label="Loading E-Waste Finder…" />
+                    <EcosystemLoader label="Loading E-Waste Optimizer…" />
                   </div>
                 }
               >
@@ -151,6 +159,10 @@ function AppShell() {
                   <Route path="/report" element={<ReportPage />} />
                   <Route path="/pickup" element={<PickupPage />} />
                   <Route path="/brand" element={<BrandPage />} />
+                  <Route path="/privacy" element={<PrivacyPolicyPage />} />
+                  <Route path="/terms" element={<TermsConditionsPage />} />
+                  <Route path="/about" element={<AboutUsPage />} />
+                  <Route path="/contact" element={<ContactUsPage />} />
 
                   <Route
                     path="/rewards"

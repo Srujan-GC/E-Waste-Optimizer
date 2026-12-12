@@ -416,7 +416,7 @@ function renderOAuthCallbackHtml(options: {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>E-Waste Finder Authentication</title>
+  <title>E-Waste Optimizer Authentication</title>
   <style>
     body { font-family: system-ui, -apple-system, sans-serif; background: #07120e; color: #ecf5f0; display: grid; place-items: center; min-height: 100vh; margin: 0; }
     .box { max-width: 420px; padding: 28px; border-radius: 16px; border: 1px solid rgba(110,231,183,0.22); background: rgba(11,26,20,0.9); text-align: center; }
@@ -425,7 +425,7 @@ function renderOAuthCallbackHtml(options: {
 </head>
 <body>
   <div class="box">
-    <h2>${options.ok ? "Signed in to E-Waste Finder" : "Sign-in did not complete"}</h2>
+    <h2>${options.ok ? "Signed in to E-Waste Optimizer" : "Sign-in did not complete"}</h2>
     <p id="status">${options.ok ? "Completing session setup..." : options.message.replace(/</g, "&lt;")}</p>
   </div>
   <script>

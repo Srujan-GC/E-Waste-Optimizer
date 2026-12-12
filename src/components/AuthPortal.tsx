@@ -307,7 +307,7 @@ export default function AuthPortal({ initialMode = "login" }: { initialMode?: Au
         {/* Left panel: Live Bengaluru ward status & member benefits */}
         <aside className="auth-showcase">
           <div>
-            <Link to="/" className="auth-showcase-brand" aria-label="E-Waste Finder home">
+            <Link to="/" className="auth-showcase-brand" aria-label="E-Waste Optimizer home">
               <BrandWordmark size="md" variant="app-icon" />
             </Link>
 
@@ -456,7 +456,7 @@ export default function AuthPortal({ initialMode = "login" }: { initialMode?: Au
                   ? "Reset your password"
                   : mode === "login"
                     ? "Sign in to your account"
-                    : "Create your E-Waste Finder account"}
+                    : "Create your E-Waste Optimizer account"}
               </h2>
               <p>
                 {recoveryOpen

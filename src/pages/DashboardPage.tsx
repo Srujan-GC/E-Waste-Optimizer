@@ -62,7 +62,7 @@ export default function DashboardPage() {
 
   async function handleSignOut() {
     await signOut();
-    showToast("Signed out of your E-Waste Finder account.", "info");
+    showToast("Signed out of your E-Waste Optimizer account.", "info");
     navigate("/", { replace: true });
   }
 
@@ -133,7 +133,7 @@ export default function DashboardPage() {
 
           <div>
             <span className="eyebrow sky">
-              E-Waste Finder · {user?.role === "ADMIN" ? "Administrator" : "Resident"} Dashboard
+              E-Waste Optimizer · {user?.role === "ADMIN" ? "Administrator" : "Resident"} Dashboard
             </span>
             <h1>Welcome, {user?.fullName || "Resident"}</h1>
             <p className="muted" style={{ margin: 0 }}>

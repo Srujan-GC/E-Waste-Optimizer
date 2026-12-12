@@ -23,7 +23,7 @@ export default function MapLoader(props: MapViewProps) {
             placeItems: "center",
           }}
         >
-          <EcosystemLoader label="Initializing Google Maps · E-Waste Finder…" />
+          <EcosystemLoader label="Initializing Google Maps · E-Waste Optimizer…" />
         </div>
       }
     >

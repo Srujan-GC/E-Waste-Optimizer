@@ -11,7 +11,7 @@ type EcoWardLogoProps = {
 };
 
 /**
- * Precision Geometric Aperture & Microchip Core Emblem for E-Waste Finder.
+ * Precision Geometric Aperture & Microchip Core Emblem for E-Waste Optimizer.
  * Built on a mathematically balanced 64x64 grid with uniform 5.3px channels
  * and C1-continuous circular arc geometry:
  * 1. Discovery — symmetrical pair of optical viewfinder brackets

@@ -216,7 +216,7 @@ export function InteractiveTiltCard({
   );
 }
 
-export function EcosystemLoader({ label = "Loading E-Waste Finder…" }: { label?: string }) {
+export function EcosystemLoader({ label = "Loading E-Waste Optimizer…" }: { label?: string }) {
   return (
     <div className="eco-loader" role="status" aria-live="polite">
       <div className="eco-loader-ring" aria-hidden="true">

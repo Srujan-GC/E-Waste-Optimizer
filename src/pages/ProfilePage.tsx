@@ -131,7 +131,7 @@ export default function ProfilePage() {
 
   async function handleSignOut() {
     await signOut();
-    showToast("Signed out of E-Waste Finder.", "info");
+    showToast("Signed out of E-Waste Optimizer.", "info");
     navigate("/", { replace: true });
   }
 

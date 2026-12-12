@@ -73,7 +73,7 @@ export default function AuthCallbackPage() {
             />
             <h1 style={{ fontSize: 22, margin: "0 0 8px" }}>Completing sign-in…</h1>
             <p className="muted" style={{ margin: 0 }}>
-              Verifying your session cookie and syncing your E-Waste Finder profile.
+              Verifying your session cookie and syncing your E-Waste Optimizer profile.
             </p>
           </>
         )}

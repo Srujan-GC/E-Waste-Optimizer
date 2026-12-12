@@ -23,7 +23,7 @@ export default function Nav() {
   async function handleSignOut() {
     setMenuOpen(false);
     await signOut();
-    showToast("Signed out of E-Waste Finder.", "info");
+    showToast("Signed out of E-Waste Optimizer.", "info");
     navigate("/", { replace: true });
   }
 
@@ -33,7 +33,7 @@ export default function Nav() {
   return (
     <div className={`nav-wrap ${scrolled ? "scrolled" : ""}`}>
       <header className="container nav">
-        <Link className="brand" to="/" aria-label="E-Waste Finder home" onClick={() => setMenuOpen(false)}>
+        <Link className="brand" to="/" aria-label="E-Waste Optimizer home" onClick={() => setMenuOpen(false)}>
           <EcoWardLogo size={32} variant="app-icon" className="brandmark-svg" />
           <span className="brand-wordmark-text">
             <span>E</span>
